@@ -90,6 +90,7 @@ main { min-height: 0; min-width: 0; overflow: auto; }
 .sale-box { margin-top: 14px; padding: 14px; border-radius: 12px; background: var(--signal-tint); display: grid; gap: 8px; }
 .sale-box label { margin-top: 0; color: var(--signal-ink); }
 .sale-note { margin: 0; color: var(--won); font-weight: 550; }
+.fx-preview { margin: -2px 0 0; color: var(--signal-ink); font-variant-numeric: tabular-nums; }
 .filters { padding: 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
 .check { display: flex !important; gap: 8px; align-items: center; font-size: 13.5px; margin: 0 !important; color: var(--ink) !important; font-weight: 450 !important; }
 .check input { width: 16px; height: 16px; accent-color: var(--signal); }

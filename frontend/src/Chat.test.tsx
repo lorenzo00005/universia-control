@@ -30,6 +30,7 @@ const routes: Record<string, unknown> = {
   "POST /conversations/1/read": null,
   "POST /conversations/1/messages": outMsg,
   "POST /conversations/1/sale": { ...conversation, stage_id: 2 },
+  "GET /fx/usd-blue": { rate: 1250, source: "dolarapi", updated_at: "2026-11-17T20:57:00Z", enabled: true },
 };
 
 beforeEach(() => {
@@ -76,6 +77,8 @@ describe("Chat", () => {
     fireEvent.click(await screen.findByText("Cliente"));
     await screen.findByText("black-friday");
 
+    fireEvent.change(screen.getByPlaceholderText("Monto (opcional)"), { target: { value: "15425" } });
+    expect(await screen.findByText("≈ US$ 12,34 a $1.250 (blue)")).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText("Monto (opcional)"), { target: { value: "15000" } });
     fireEvent.click(screen.getByText("Marcar como venta"));
     await screen.findByText("Venta registrada y enviada a Meta.");

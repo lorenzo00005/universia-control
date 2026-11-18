@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,7 +26,17 @@ class Settings(BaseSettings):
     meta_access_token: str = ""
     meta_api_version: str = "v21.0"
     meta_test_event_code: str = ""  # para probar en "Probar eventos" del Administrador de eventos
-    meta_default_currency: str = "ARS"
+    meta_default_currency: str = "ARS"  # moneda en la que el operador carga el monto
+    # Convierte las ventas en pesos a USD (dólar blue, venta) antes de mandarlas a Meta.
+    meta_convert_to_usd: bool = True
+    # Cotización de respaldo si la API del dólar falla y no hay ninguna en caché. Sin valor: no se envía.
+    usd_blue_fallback_rate: float | None = None
+    usd_rate_cache_minutes: int = 30
+
+    @field_validator("usd_blue_fallback_rate", mode="before")
+    @classmethod
+    def _empty_is_none(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
 
 
 @lru_cache

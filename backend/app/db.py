@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -27,3 +28,25 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+# Columnas agregadas después de que existieran bases en uso (create_all no altera tablas existentes).
+EXTRA_COLUMNS: list[tuple[str, str, str]] = [
+    ("conversion_events", "original_value", "DOUBLE PRECISION"),
+    ("conversion_events", "original_currency", "VARCHAR(3)"),
+    ("conversion_events", "fx_rate", "DOUBLE PRECISION"),
+]
+
+
+def add_missing_columns(bind: Engine = engine) -> None:
+    """Agrega columnas nuevas sin tocar los datos (ALTER TABLE ... ADD COLUMN IF NOT EXISTS)."""
+    with bind.begin() as conn:
+        if conn.dialect.name == "postgresql":
+            for table, column, ddl in EXTRA_COLUMNS:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl}"))
+            return
+        # SQLite (tests/desarrollo) no soporta IF NOT EXISTS en ADD COLUMN: se chequea antes
+        insp = inspect(conn)
+        for table, column, ddl in EXTRA_COLUMNS:
+            if insp.has_table(table) and column not in {c["name"] for c in insp.get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))

@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useRealtime } from "../hooks/useRealtime";
-import type { Conversation, Message, Stage, User, WaNumber } from "../types";
+import type { Conversation, FxRate, Message, Stage, User, WaNumber } from "../types";
 import { Avatar, Icon, NumberTag } from "../components";
 import { contactName, formatTime } from "../util";
 
@@ -102,10 +102,35 @@ export default function Chat({ user, initialConversationId }: { user: User; init
 
   const [saleValue, setSaleValue] = useState("");
   const [saleNote, setSaleNote] = useState("");
+  const [fx, setFx] = useState<FxRate | null>(null);
+  const [fxError, setFxError] = useState("");
+
+  // El backend la cachea 30 min: pedirla al abrir cada chat no castiga a la API del dólar
+  useEffect(() => {
+    if (selectedId === null) return;
+    api
+      .usdBlue()
+      .then((r) => { setFx(r); setFxError(""); })
+      .catch((err) => { setFx(null); setFxError(err.message); });
+  }, [selectedId]);
+
+  const parseSale = (raw: string) => (raw.trim() === "" ? null : Number(raw.replace(",", ".")));
+  const saleAmount = parseSale(saleValue);
+  const ars = (n: number) => n.toLocaleString("es-AR", { maximumFractionDigits: 2 });
+  const usd = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let fxPreview = "";
+  if (saleAmount !== null && !Number.isNaN(saleAmount) && saleAmount > 0) {
+    if (fx?.enabled) {
+      const converted = Math.round((saleAmount / fx.rate) * 100) / 100;
+      fxPreview = `≈ US$ ${usd(converted)} a $${ars(fx.rate)} (blue${fx.source === "fallback" ? ", cotización de respaldo" : ""})`;
+    } else if (fxError) {
+      fxPreview = "Sin cotización del dólar: la venta se registra pero no se enviará a Meta.";
+    }
+  }
 
   const markSale = () => {
     if (!selected) return;
-    const value = saleValue.trim() === "" ? null : Number(saleValue.replace(",", "."));
+    const value = parseSale(saleValue);
     if (value !== null && (Number.isNaN(value) || value < 0)) {
       setError("El monto no es válido");
       return;
@@ -241,6 +266,7 @@ export default function Chat({ user, initialConversationId }: { user: User; init
               value={saleValue}
               onChange={(e) => { setSaleValue(e.target.value); setSaleNote(""); }}
             />
+            {fxPreview && <p className="fx-preview small">{fxPreview}</p>}
             <button onClick={markSale}>Marcar como venta</button>
             {saleNote && <p className="sale-note small">{saleNote}</p>}
             </div>

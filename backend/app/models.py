@@ -145,6 +145,10 @@ class ConversionEvent(Base):
     event_id: Mapped[str] = mapped_column(String(80), unique=True)
     value: Mapped[float | None] = mapped_column(default=None)
     currency: Mapped[str] = mapped_column(String(3), default="ARS")
+    # Auditoría de la conversión: lo que cargó el operador y la cotización usada (None si no se convirtió)
+    original_value: Mapped[float | None] = mapped_column(default=None)
+    original_currency: Mapped[str | None] = mapped_column(String(3), default=None)
+    fx_rate: Mapped[float | None] = mapped_column(default=None)
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | sent | failed | not_configured
     attempts: Mapped[int] = mapped_column(default=0)
     response: Mapped[str | None] = mapped_column(Text, default=None)

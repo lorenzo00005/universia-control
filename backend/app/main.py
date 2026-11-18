@@ -5,11 +5,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
 from app.config import get_settings
-from app.db import Base, SessionLocal, engine
+from app.db import Base, SessionLocal, add_missing_columns, engine
 from app.models import PipelineStage, User
 from app.routers import (
     auth_routes,
     conversation_routes,
+    fx_routes,
     number_routes,
     pipeline_routes,
     system_routes,
@@ -51,6 +52,7 @@ def seed() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)  # pasar a Alembic antes de producción
+    add_missing_columns(engine)
     seed()
     yield
 
@@ -67,7 +69,7 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
-for module in (auth_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
+for module in (auth_routes, fx_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
     app.include_router(module.router)
 
 

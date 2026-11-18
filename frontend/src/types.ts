@@ -21,3 +21,5 @@ export type RealtimeEvent =
   | { type: "conversation"; conversation: Conversation }
   | { type: "session"; number_id: number; status: string }
   | { type: "ack"; message_id: number; ack: number };
+
+export interface FxRate { rate: number; source: "dolarapi" | "cache" | "fallback"; updated_at: string | null; enabled: boolean }

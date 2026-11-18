@@ -5,6 +5,9 @@ os.environ["WEBHOOK_SECRET"] = "hook-secret"
 os.environ["JWT_SECRET"] = "test-jwt-secret-test-jwt-secret-1234"
 os.environ["ADMIN_EMAIL"] = "admin@test.com"
 os.environ["ADMIN_PASSWORD"] = "admin-pass"
+# Los tests de antes asumen montos en ARS; los de conversión la activan explícitamente (test_fx.py)
+os.environ["META_CONVERT_TO_USD"] = "false"
+os.environ.pop("USD_BLUE_FALLBACK_RATE", None)
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,6 +34,20 @@ class FakeProvider:
     def send_text(self, session_name, chat_id, text):
         self.sent.append((session_name, chat_id, text))
         return f"true_{chat_id}_OUT{len(self.sent)}"
+
+
+@pytest.fixture(autouse=True)
+def no_real_fx_calls(monkeypatch):
+    """Ningún test sale a internet a buscar la cotización: si no se mockea, falla."""
+    from app.services import fx
+
+    def blocked():
+        raise AssertionError("llamada HTTP real a la API del dólar en un test")
+
+    fx.reset_cache()
+    monkeypatch.setattr(fx, "_new_client", blocked)
+    yield
+    fx.reset_cache()
 
 
 @pytest.fixture()

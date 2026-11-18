@@ -121,11 +121,21 @@ class ConversionEventOut(ORM):
     event_id: str
     value: float | None
     currency: str
+    original_value: float | None = None
+    original_currency: str | None = None
+    fx_rate: float | None = None
     status: str
     attempts: int
     response: str | None
     created_at: datetime
     sent_at: datetime | None
+
+
+class FxRateOut(BaseModel):
+    rate: float
+    source: str  # dolarapi | cache | fallback
+    updated_at: datetime | None
+    enabled: bool  # META_CONVERT_TO_USD
 
 
 class SystemInfoOut(BaseModel):

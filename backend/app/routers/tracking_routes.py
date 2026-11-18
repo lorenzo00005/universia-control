@@ -11,6 +11,7 @@ from app.models import ClickTrack, Conversation, ConversionEvent, PipelineStage,
 from app.schemas import ClickIn, ClickOut, ConversationOut, ConversionEventOut, SaleIn
 from app.services.attribution import build_fbc, new_code
 from app.services.hub import hub
+from app.services.fx import FxUnavailable, convert_sale
 from app.services.meta_capi import send_event
 
 router = APIRouter(tags=["tracking"])
@@ -44,6 +45,23 @@ def track_click(data: ClickIn, request: Request, db: Session = Depends(get_db)):
     return ClickOut(code=click.code)
 
 
+def _apply_conversion(event: ConversionEvent, value: float | None, currency: str | None) -> str | None:
+    """Completa monto/moneda (convertidos a USD si corresponde). Devuelve el error si no hay cotización."""
+    input_currency = (currency or get_settings().meta_default_currency).upper()
+    try:
+        conv = convert_sale(value, input_currency)
+    except FxUnavailable as exc:
+        event.value, event.currency = None, "USD"
+        event.original_value, event.original_currency, event.fx_rate = value, input_currency, None
+        event.status, event.response = "failed", str(exc)
+        return str(exc)
+    event.value, event.currency = conv.value, conv.currency
+    event.original_value, event.original_currency, event.fx_rate = (
+        conv.original_value, conv.original_currency, conv.fx_rate
+    )
+    return None
+
+
 @router.post("/conversations/{conversation_id}/sale", response_model=ConversationOut)
 def mark_sale(
     conversation_id: int,
@@ -66,14 +84,14 @@ def mark_sale(
         conversation_id=conversation.id,
         event_name="Purchase",
         event_id=f"purchase-{conversation.id}-{int(now.timestamp())}",
-        value=data.value,
-        currency=(data.currency or get_settings().meta_default_currency).upper(),
         created_by=user.id,
         created_at=now,
     )
+    fx_error = _apply_conversion(event, data.value, data.currency)
     db.add(event)
     db.commit()
-    background.add_task(send_event, event.id)
+    if fx_error is None:
+        background.add_task(send_event, event.id)
 
     out = ConversationOut.model_validate(conversation)
     background.add_task(hub.broadcast, {"type": "conversation", "conversation": out.model_dump(mode="json")})
@@ -101,6 +119,12 @@ def retry_conversion(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Evento no encontrado")
     if event.status == "sent":
         raise HTTPException(status.HTTP_409_CONFLICT, "El evento ya fue enviado")
+    if event.original_value is not None and event.fx_rate is None and event.value is None:
+        # Falló por falta de cotización: se vuelve a intentar convertir
+        error = _apply_conversion(event, event.original_value, event.original_currency)
+        if error is not None:
+            db.commit()
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, error)
     event.status = "pending"
     db.commit()
     background.add_task(send_event, event.id)

@@ -1,4 +1,4 @@
-import type { Conversation, Message, Stage, User, WaNumber } from "./types";
+import type { Conversation, FxRate, Message, Stage, User, WaNumber } from "./types";
 
 const TOKEN_KEY = "rcm_token";
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
@@ -85,4 +85,6 @@ export const api = {
   // Marca el chat como venta, lo pasa a "Ganado" y envía Purchase a Meta (segundo plano)
   markSale: (id: number, value: number | null) =>
     request<Conversation>(`/conversations/${id}/sale`, { method: "POST", ...json({ value }) }),
+  // Cotización del dólar blue con la que el backend convierte las ventas en pesos a USD
+  usdBlue: () => request<FxRate>("/fx/usd-blue"),
 };
