@@ -14,8 +14,17 @@ services:
   frontend:
     ports: !override
       - "127.0.0.1:5173:80"
+    # Agrega /dashboard, /api y /ws de WAHA al mismo link público (ver deploy/frontend-usb.conf)
+    volumes:
+      - ./deploy/frontend-usb.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - backend
+      - waha-embed
   backend:
     ports: !reset []
+    environment:
+      # Ruta relativa: la pestaña WAHA abre /dashboard en el mismo link (público o local)
+      WAHA_PUBLIC_URL: "/"
   waha:
     ports: !override
       - "127.0.0.1:3000:3000"

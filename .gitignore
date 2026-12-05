@@ -1,5 +1,8 @@
 # Secretos y datos locales
 .env
+.env.bak
+.env.*
+!.env.example
 data/
 
 # Python
@@ -10,3 +13,7 @@ __pycache__/
 # Node
 node_modules/
 dist/
+
+# Respaldos y link del túnel (locales)
+backups/
+URL-ACTUAL.txt
