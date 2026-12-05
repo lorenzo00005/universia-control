@@ -10,6 +10,28 @@ services:
     depends_on:
       - frontend
 
+  # Link FIJO y gratis con Tailscale Funnel: https://universia.<tu-red>.ts.net
+  # Primera vez: ver el link de inicio de sesión con
+  #   docker compose -f docker-compose.yml -f docker-compose.usb.yml logs tailscale
+  # La sesión queda guardada en el volumen tailscale_state.
+  tailscale:
+    image: tailscale/tailscale:v1.90.6
+    hostname: universia
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: universia
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"
+      # Clave de un solo uso (en .env); con TS_AUTH_ONCE solo se usa la primera vez
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_AUTH_ONCE: "true"
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+      - ./deploy/tailscale-serve.json:/config/serve.json:ro
+    depends_on:
+      - frontend
+
   # Solo accesible desde la propia máquina; lo de afuera entra por el túnel.
   frontend:
     ports: !override
@@ -28,3 +50,6 @@ services:
   waha:
     ports: !override
       - "127.0.0.1:3000:3000"
+
+volumes:
+  tailscale_state:

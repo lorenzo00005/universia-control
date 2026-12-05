@@ -10,7 +10,14 @@ until docker info >/dev/null 2>&1; do sleep 3; done
 
 last=""
 while true; do
-  url=$("${COMPOSE[@]}" logs --no-color cloudflared 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1)
+  # Primero el link fijo de Tailscale Funnel; si no está logueado, el temporal de Cloudflare.
+  ts=$("${COMPOSE[@]}" exec -T tailscale tailscale status --json 2>/dev/null \
+       | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d["Self"]["DNSName"].rstrip(".") if d.get("BackendState")=="Running" else "")' 2>/dev/null)
+  if [ -n "$ts" ]; then
+    url="https://$ts"
+  else
+    url=$("${COMPOSE[@]}" logs --no-color cloudflared 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1)
+  fi
   if [ -n "$url" ] && [ "$url" != "$last" ]; then
     last="$url"
     echo "$url" > URL-ACTUAL.txt
