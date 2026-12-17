@@ -259,7 +259,7 @@ The Cloudflare quick tunnel is only a random-link fallback for landings.
 
 ## Landing pages (built into the CRM)
 
-Create the pages your ads point to from the **Landings** tab (admin only). No separate hosting: the backend serves each page at `https://<landings-link>/l/<route>` — a link **different from the CRM's** (see *Two separate links* below) — and uploaded images live in `data/uploads/` (a Docker volume).
+Create the pages your ads point to from the **Landings** tab (admin only). No separate hosting: the backend serves each landing on **its own link, different from the CRM's** (see *Two separate links* above) — and uploaded images live in `data/uploads/` (a Docker volume).
 
 **Editor tabs**
 
