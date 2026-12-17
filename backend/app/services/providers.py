@@ -1,6 +1,7 @@
 """Capa de proveedor: el resto del backend no sabe si el número va por WAHA o por la Cloud API."""
 from dataclasses import dataclass
 from typing import Protocol
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -32,6 +33,8 @@ class MessagingProvider(Protocol):
     def restart_session(self, session_name: str) -> None: ...
     def delete_session(self, session_name: str) -> None: ...
     def send_text(self, session_name: str, chat_id: str, text: str) -> str | None: ...
+    def message_media(self, session_name: str, chat_id: str, message_id: str) -> dict | None: ...
+    def download_file(self, url: str, max_bytes: int) -> bytes: ...
 
 
 class WahaProvider:
@@ -83,6 +86,37 @@ class WahaProvider:
         if isinstance(raw_id, dict):
             return raw_id.get("_serialized") or raw_id.get("id")
         return raw_id
+
+    def message_media(self, session_name: str, chat_id: str, message_id: str) -> dict | None:
+        """Pide a WAHA que vuelva a bajar el adjunto de un mensaje (sirve si ya borró su copia)."""
+        data = self._call(
+            "GET",
+            f"/api/{session_name}/chats/{quote(chat_id, safe='')}/messages/{quote(message_id, safe='')}",
+            params={"downloadMedia": "true"},
+        ).json()
+        media = data.get("media") if isinstance(data, dict) else None
+        return media if isinstance(media, dict) else None
+
+    def download_file(self, url: str, max_bytes: int) -> bytes:
+        """Baja un archivo de WAHA. La URL que manda WAHA apunta a su dirección pública (ej. localhost):
+        se usa solo la ruta, contra la dirección interna, y solo si es de /api/files/."""
+        parsed = urlsplit(url)
+        if not parsed.path.startswith("/api/files/") or ".." in parsed.path:
+            raise ProviderError(f"URL de archivo inesperada: {url[:200]}")
+        try:
+            with self.client.stream("GET", parsed.path, timeout=60) as response:
+                response.raise_for_status()
+                chunks, size = [], 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise ProviderError("El archivo supera el tamaño máximo")
+                    chunks.append(chunk)
+        except httpx.HTTPStatusError as exc:
+            raise ProviderError(f"WAHA {exc.response.status_code} al bajar el archivo") from exc
+        except httpx.HTTPError as exc:
+            raise ProviderError(f"WAHA no responde: {exc}") from exc
+        return b"".join(chunks)
 
 
 def waha_provider() -> WahaProvider:

@@ -8,8 +8,8 @@ const conversation = {
   last_message_at: "2026-11-12T21:33:00Z", last_message_preview: "Hola",
   first_inbound_at: "2026-11-12T21:33:00Z", first_response_at: null, campaign: "black-friday",
 };
-const inMsg = { id: 1, conversation_id: 1, direction: "in", body: "Hola", has_media: false, ack: 0, sent_by: null, created_at: "2026-11-12T21:33:00Z" };
-const outMsg = { id: 2, conversation_id: 1, direction: "out", body: "hola como estas", has_media: false, ack: 0, sent_by: 1, created_at: "2026-11-12T21:38:00Z" };
+const inMsg = { id: 1, conversation_id: 1, direction: "in", body: "Hola", has_media: false, media_mimetype: null, ack: 0, sent_by: null, created_at: "2026-11-12T21:33:00Z" };
+const outMsg = { id: 2, conversation_id: 1, direction: "out", body: "hola como estas", has_media: false, media_mimetype: null, ack: 0, sent_by: 1, created_at: "2026-11-12T21:38:00Z" };
 
 class FakeSocket {
   static last: FakeSocket;
@@ -86,5 +86,21 @@ describe("Chat", () => {
     const calls = (fetch as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls;
     const sale = calls.find(([path]) => path === "/conversations/1/sale");
     expect(JSON.parse(sale![1].body as string)).toEqual({ value: 15000 });
+  });
+
+  it("muestra las imágenes recibidas, pedidas con el token", async () => {
+    const photo = { ...inMsg, id: 5, body: "mirá", has_media: true, media_mimetype: "image/jpeg" };
+    routes["GET /conversations/1/messages"] = [photo];
+    routes["GET /conversations/1/messages/5/media"] = "jpeg";
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:foto") }));
+    localStorage.setItem("rcm_token", "tok");
+
+    render(<Chat user={{ id: 1, email: "a@a", name: "Admin", role: "admin" }} initialConversationId={1} />);
+    const img = await screen.findByAltText("Imagen recibida");
+    expect(img.getAttribute("src")).toBe("blob:foto");
+    const call = vi.mocked(fetch).mock.calls.find(([p]) => p === "/conversations/1/messages/5/media");
+    expect(new Headers(call?.[1]?.headers).get("Authorization")).toBe("Bearer tok");
+    await screen.findByText(/mirá/);
+    routes["GET /conversations/1/messages"] = [inMsg];
   });
 });

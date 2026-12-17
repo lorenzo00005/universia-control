@@ -8,7 +8,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.deps import require_admin
 from app.models import User
-from app.services import webhook_log
+from app.services import media_store, webhook_log
 from app.services.hub import hub
 from app.services.ingest import ingest_waha_event
 
@@ -34,6 +34,13 @@ def waha_webhook(
         webhook_log.record(body, ok=False, error=f"{type(exc).__name__}: {exc}")
         return {"ok": False}
     webhook_log.record(body, ok=True)
+    try:
+        job = media_store.pending_download(db, body)
+    except Exception:
+        log.exception("Error revisando el adjunto del webhook")
+        job = None
+    if job:
+        background.add_task(media_store.download, *job)  # antes de que WAHA borre su copia
     if event:
         background.add_task(hub.broadcast, event)
     return {"ok": True}

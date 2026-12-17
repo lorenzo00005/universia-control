@@ -42,6 +42,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+const mediaCache = new Map<string, Promise<string>>();
+
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
 export const api = {
@@ -77,6 +79,20 @@ export const api = {
     return request<Conversation[]>(`/conversations?${query}`);
   },
   messages: (id: number) => request<Message[]>(`/conversations/${id}/messages`),
+  // Adjunto de un mensaje: va con el token, así que se baja como blob (un <img src> no lo mandaría)
+  mediaUrl(conversationId: number, messageId: number): Promise<string> {
+    const key = `${conversationId}/messages/${messageId}`;
+    let url = mediaCache.get(key);
+    if (!url) {
+      url = fetch(`/conversations/${key}/media`, { headers: authHeaders() }).then(async (res) => {
+        if (!res.ok) throw await failure(res);
+        return URL.createObjectURL(await res.blob());
+      });
+      url.catch(() => mediaCache.delete(key)); // si falló, se reintenta la próxima vez
+      mediaCache.set(key, url);
+    }
+    return url;
+  },
   markRead: (id: number) => request<void>(`/conversations/${id}/read`, { method: "POST" }),
   sendMessage: (id: number, text: string) =>
     request<Message>(`/conversations/${id}/messages`, { method: "POST", ...json({ text }) }),

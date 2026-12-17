@@ -10,6 +10,71 @@ function Ticks({ ack }: { ack: number }) {
   return <span className={ack >= 3 ? "ticks read" : "ticks"}>{ack >= 2 ? "✓✓" : "✓"}</span>;
 }
 
+function MessageMedia({ message }: { message: Message }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const mime = message.media_mimetype ?? "";
+  const kind = /^image\/(jpeg|png|gif|webp)$/.test(mime) ? "image"
+    : mime.startsWith("video/") ? "video"
+    : mime.startsWith("audio/") ? "audio"
+    : mime === "" ? "image" // mensajes viejos sin tipo guardado: casi siempre son fotos
+    : "file";
+
+  // Se baja recién cuando el mensaje entra en pantalla (no todas las fotos del chat de golpe)
+  useEffect(() => {
+    const el = box.current;
+    if (!el || visible) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setVisible(true);
+    }, { rootMargin: "300px" });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible || kind === "file") return;
+    let alive = true;
+    api
+      .mediaUrl(message.conversation_id, message.id)
+      .then((u) => alive && setUrl(u))
+      .catch(() => alive && setFailed(true));
+    return () => { alive = false; };
+  }, [visible, kind, message.conversation_id, message.id]);
+
+  const download = () => {
+    api
+      .mediaUrl(message.conversation_id, message.id)
+      .then((u) => {
+        const a = document.createElement("a");
+        a.href = u;
+        a.download = `archivo-${message.id}`;
+        a.click();
+      })
+      .catch(() => setFailed(true));
+  };
+
+  let content;
+  if (failed) content = <span className="media-missing">{kind === "image" ? "Imagen no disponible" : "Archivo no disponible"}</span>;
+  else if (kind === "file") content = <button type="button" className="ghost media-file" onClick={download}>Descargar archivo</button>;
+  else if (!url) content = <span className="media-loading">Cargando {kind === "image" ? "imagen" : kind}…</span>;
+  else if (kind === "image")
+    content = (
+      <a href={url} target="_blank" rel="noreferrer" title="Ver en tamaño completo">
+        <img src={url} alt="Imagen recibida" onError={() => setFailed(true)} />
+      </a>
+    );
+  else if (kind === "video") content = <video src={url} controls preload="metadata" />;
+  else content = <audio src={url} controls preload="metadata" />;
+
+  return <div ref={box} className="media">{content}</div>;
+}
+
 export default function Chat({ user, initialConversationId }: { user: User; initialConversationId: number | null }) {
   const [numbers, setNumbers] = useState<WaNumber[]>([]);
   const [stages, setStages] = useState<Stage[]>([]);
@@ -213,7 +278,8 @@ export default function Chat({ user, initialConversationId }: { user: User; init
             <div className="messages">
               {messages.map((m) => (
                 <div key={m.id} className={m.direction === "out" ? "bubble out" : "bubble in"}>
-                  {m.body || (m.has_media ? "[archivo adjunto]" : "")}
+                  {m.has_media && <MessageMedia message={m} />}
+                  {m.body}
                   <span className="meta">
                     {formatTime(m.created_at)} {m.direction === "out" && <Ticks ack={m.ack} />}
                   </span>

@@ -59,8 +59,10 @@ services:
       BACKEND_INTERNAL_URL: http://backend:8000
       WAHA_PUBLIC_URL: ${WAHA_PUBLIC_URL:-http://localhost:3001}
       UPLOAD_DIR: /srv/uploads
+      MEDIA_DIR: /srv/media
     volumes:
       - ./data/uploads:/srv/uploads    # imágenes de las landings (logo, principal, fondo)
+      - ./data/media:/srv/media        # imágenes y archivos recibidos en los chats (privados)
     depends_on:
       postgres:
         condition: service_healthy
