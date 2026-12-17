@@ -14,7 +14,7 @@ export interface Conversation {
 }
 export interface Message {
   id: number; conversation_id: number; direction: "in" | "out"; body: string;
-  has_media: boolean; ack: number; sent_by: number | null; created_at: string;
+  has_media: boolean; media_mimetype: string | null; ack: number; sent_by: number | null; created_at: string;
 }
 export type RealtimeEvent =
   | { type: "message"; conversation: Conversation; message: Message }

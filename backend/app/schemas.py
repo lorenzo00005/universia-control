@@ -83,6 +83,7 @@ class MessageOut(ORM):
     direction: str
     body: str
     has_media: bool
+    media_mimetype: str | None = None
     ack: int
     sent_by: int | None
     created_at: datetime

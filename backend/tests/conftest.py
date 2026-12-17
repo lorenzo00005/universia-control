@@ -10,6 +10,7 @@ os.environ["ADMIN_PASSWORD"] = "admin-pass"
 os.environ["META_CONVERT_TO_USD"] = "false"
 os.environ.pop("USD_BLUE_FALLBACK_RATE", None)
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="uc-uploads-")
+os.environ["MEDIA_DIR"] = tempfile.mkdtemp(prefix="uc-media-")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,6 +24,8 @@ class FakeProvider:
     def __init__(self) -> None:
         self.sent: list[tuple[str, str, str]] = []
         self.created: list[str] = []
+        self.files: dict[str, bytes] = {}  # ruta /api/files/... -> contenido
+        self.media: dict[str, dict] = {}  # id de mensaje -> media que devuelve "volver a bajar"
 
     def create_session(self, session_name): self.created.append(session_name)
     def list_sessions(self):
@@ -36,6 +39,19 @@ class FakeProvider:
     def send_text(self, session_name, chat_id, text):
         self.sent.append((session_name, chat_id, text))
         return f"true_{chat_id}_OUT{len(self.sent)}"
+
+    def message_media(self, session_name, chat_id, message_id):
+        return self.media.get(message_id)
+
+    def download_file(self, url, max_bytes):
+        from urllib.parse import urlsplit
+
+        from app.services.providers import ProviderError
+
+        data = self.files.get(urlsplit(url).path)
+        if data is None:
+            raise ProviderError("WAHA 404 al bajar el archivo")
+        return data
 
 
 @pytest.fixture(autouse=True)
@@ -58,6 +74,7 @@ def fake_provider(monkeypatch):
     monkeypatch.setattr("app.routers.number_routes.get_provider", lambda number: provider)
     monkeypatch.setattr("app.routers.conversation_routes.get_provider", lambda number: provider)
     monkeypatch.setattr("app.routers.number_routes.waha_provider", lambda: provider)
+    monkeypatch.setattr("app.services.media_store.get_provider", lambda number: provider)
     return provider
 
 
