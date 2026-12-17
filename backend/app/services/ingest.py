@@ -15,6 +15,7 @@ from app.models import (
 )
 from app.schemas import ConversationOut, MessageOut
 from app.services.attribution import attribute_conversation
+from app.services.media_store import clean_mimetype
 
 
 def find_key(data: object, key: str) -> str | None:
@@ -79,6 +80,11 @@ def get_or_create_conversation(
     return conversation
 
 
+def media_label(mimetype: str | None) -> str:
+    kind = (mimetype or "").split("/")[0]
+    return {"image": "[imagen]", "video": "[video]", "audio": "[audio]"}.get(kind, "[archivo]")
+
+
 def record_message(
     db: Session,
     conversation: Conversation,
@@ -89,6 +95,7 @@ def record_message(
     has_media: bool,
     created_at: datetime,
     sent_by: int | None = None,
+    media_mimetype: str | None = None,
 ) -> tuple[Message, bool]:
     """Devuelve (mensaje, es_nuevo). Deduplica por external_id."""
     if external_id:
@@ -102,13 +109,14 @@ def record_message(
         direction=direction,
         body=body,
         has_media=has_media,
+        media_mimetype=media_mimetype,
         sent_by=sent_by,
         created_at=created_at,
     )
     db.add(message)
 
     conversation.last_message_at = created_at
-    conversation.last_message_preview = (body or ("[archivo]" if has_media else ""))[:200]
+    conversation.last_message_preview = (body or (media_label(media_mimetype) if has_media else ""))[:200]
     if direction == "in":
         conversation.unread_count += 1
         conversation.status = "open"
@@ -182,6 +190,7 @@ def ingest_waha_event(db: Session, body: dict) -> dict | None:
             direction="out" if from_me else "in",
             body=payload.get("body") or "",
             has_media=bool(payload.get("hasMedia")),
+            media_mimetype=clean_mimetype((payload.get("media") or {}).get("mimetype")),
             created_at=created_at,
         )
         if not is_new:

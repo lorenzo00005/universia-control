@@ -1,4 +1,5 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -6,6 +7,7 @@ from app.db import get_db
 from app.deps import get_current_user
 from app.models import Conversation, Message, PipelineStage, User, utcnow
 from app.schemas import ConversationOut, ConversationUpdate, MessageOut, SendMessageIn
+from app.services import media_store
 from app.services.hub import hub
 from app.services.ingest import message_event, record_message
 from app.services.providers import ProviderError, get_provider
@@ -58,6 +60,34 @@ def list_messages(
         .limit(min(limit, 500))
     ).all()
     return list(reversed(rows))
+
+
+@router.get("/{conversation_id}/messages/{message_id}/media")
+def message_media(
+    conversation_id: int,
+    message_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """Imagen o archivo adjunto de un mensaje (pide sesión: no queda en una URL pública)."""
+    message = db.get(Message, message_id)
+    if message is None or message.conversation_id != conversation_id or not message.has_media:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Adjunto no encontrado")
+    path = media_store.ensure_file(db, message)
+    if path is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "El adjunto ya no está disponible en WhatsApp")
+    mime = message.media_mimetype or "application/octet-stream"
+    inline = media_store.is_inline(mime)
+    return FileResponse(
+        path,
+        media_type=mime if inline else "application/octet-stream",
+        filename=None if inline else path.name,
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )
 
 
 @router.patch("/{conversation_id}", response_model=ConversationOut)

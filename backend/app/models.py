@@ -98,9 +98,14 @@ class Message(Base):
     direction: Mapped[str] = mapped_column(String(3))  # in | out
     body: Mapped[str] = mapped_column(Text, default="")
     has_media: Mapped[bool] = mapped_column(default=False)
+    # Adjunto guardado por el backend (WAHA borra sus copias a los pocos minutos)
+    media_mimetype: Mapped[str | None] = mapped_column(String(100), default=None)
+    media_file: Mapped[str | None] = mapped_column(String(200), default=None)
     ack: Mapped[int] = mapped_column(default=0)
     sent_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    conversation: Mapped[Conversation] = relationship()
 
 
 class ClickTrack(Base):
