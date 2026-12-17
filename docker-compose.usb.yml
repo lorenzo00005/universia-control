@@ -1,25 +1,33 @@
-# Modo "USB portátil": el CRM queda accesible desde internet con un túnel temporal de Cloudflare
-# (sin dominio, sin abrir puertos). El link https://xxxx.trycloudflare.com aparece al arrancar.
+# Modo "USB portátil": sin dominio y sin abrir puertos. Dos links totalmente separados:
+#
+#   LANDINGS (público, lo que ven los clientes)   https://universia.<tu-red>.ts.net
+#       Tailscale Funnel -> frontend:8080, que solo deja pasar /l/<ruta> y /uploads/.
+#       No existen ahí el login, la API ni los paneles: cualquier otra ruta da 404.
+#   CRM (tu equipo)                               https://crm.<tu-red>.ts.net
+#       Tailscale Serve -> frontend:80 (panel completo). Por defecto es PRIVADO: solo abre desde
+#       dispositivos con Tailscale en tu red. Para abrirlo a internet: PANEL_SERVE_CONFIG en .env.
+#
+# El túnel de Cloudflare (link al azar) queda como respaldo SOLO de landings.
 # Uso:  docker compose -f docker-compose.yml -f docker-compose.usb.yml up -d --build
 # Requiere Docker Compose v2.24+ (por "!reset").
 services:
   cloudflared:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
-    command: tunnel --no-autoupdate --url http://frontend:80
+    command: tunnel --no-autoupdate --url http://frontend:8080
     depends_on:
       - frontend
 
-  # Link FIJO y gratis con Tailscale Funnel: https://universia.<tu-red>.ts.net
+  # LANDINGS: link FIJO y público con Tailscale Funnel (https://universia.<tu-red>.ts.net).
   # Primera vez: ver el link de inicio de sesión con
   #   docker compose -f docker-compose.yml -f docker-compose.usb.yml logs tailscale
   # La sesión queda guardada en el volumen tailscale_state.
   tailscale:
     image: tailscale/tailscale:v1.90.6
-    hostname: universia
+    hostname: ${TS_LANDING_HOSTNAME:-universia}
     restart: unless-stopped
     environment:
-      TS_HOSTNAME: universia
+      TS_HOSTNAME: ${TS_LANDING_HOSTNAME:-universia}
       TS_STATE_DIR: /var/lib/tailscale
       TS_SERVE_CONFIG: /config/serve.json
       TS_USERSPACE: "true"
@@ -32,11 +40,32 @@ services:
     depends_on:
       - frontend
 
+  # CRM: segundo nodo de Tailscale con otro nombre (https://crm.<tu-red>.ts.net).
+  # Privado por defecto (sin Funnel). Primera vez: ver el link de inicio de sesión con
+  #   docker compose -f docker-compose.yml -f docker-compose.usb.yml logs tailscale-panel
+  tailscale-panel:
+    image: tailscale/tailscale:v1.90.6
+    hostname: ${TS_PANEL_HOSTNAME:-crm}
+    restart: unless-stopped
+    environment:
+      TS_HOSTNAME: ${TS_PANEL_HOSTNAME:-crm}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"
+      TS_AUTHKEY: ${TS_AUTHKEY_PANEL:-}
+      TS_AUTH_ONCE: "true"
+    volumes:
+      - tailscale_panel_state:/var/lib/tailscale
+      - ./deploy/${PANEL_SERVE_CONFIG:-tailscale-serve-panel.json}:/config/serve.json:ro
+    depends_on:
+      - frontend
+
   # Solo accesible desde la propia máquina; lo de afuera entra por el túnel.
   frontend:
     ports: !override
       - "127.0.0.1:5173:80"
-    # Agrega /dashboard, /api y /ws de WAHA al mismo link público (ver deploy/frontend-usb.conf)
+    # Panel (80): agrega /dashboard, /api y /ws de WAHA (ver deploy/frontend-usb.conf).
+    # El puerto 8080 (solo landings) viene de la imagen: frontend/nginx-landings.conf.
     volumes:
       - ./deploy/frontend-usb.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
@@ -53,3 +82,4 @@ services:
 
 volumes:
   tailscale_state:
+  tailscale_panel_state:

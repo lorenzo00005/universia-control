@@ -215,9 +215,34 @@ An **external USB 3 SSD** with its own Linux. Plug it into any PC, boot that PC 
 
 **Careful with WhatsApp:** every time you connect from a different network, the number logs in from another IP and location, which can trigger alerts. Always use it from 1 or 2 places. With the USB unplugged, no messages come in and WAHA does not import history.
 
+## Two separate links: CRM and landings
+
+Landings are public by definition; the CRM is not. If both lived on the same domain, anyone could open the login by trimming the URL, so they are served on **different links**, and the landings one only exposes the landing routes:
+
+| | Who opens it | What it serves |
+|---|---|---|
+| **Landings link** (e.g. `https://universia.<net>.ts.net`) | Everyone (ads, customers) | Only `/l/<route>` (page, visit, click) and `/uploads/`. Anything else — `/`, `/auth/login`, `/docs`, `/landings`, `/numbers`, `/ws`… — answers **404**: the login does not exist there. |
+| **CRM link** (e.g. `https://crm.<net>.ts.net`) | Your team | The full panel + API. **Private by default** (Tailscale Serve, no Funnel): only devices signed in to your Tailscale network can reach it. |
+
+How it is built: the `frontend` container has two nginx servers — port `80` (panel, `nginx.conf`) and port `8080` (landings only, `nginx-landings.conf`). Each link is its own tunnel pointing at one of them.
+
+**USB / Tailscale mode** (`docker-compose.usb.yml`): two Tailscale nodes, `universia` (Funnel → `:8080`) and `crm` (Serve → `:80`). The first time, sign each one in from its logs (or set `TS_AUTHKEY` / `TS_AUTHKEY_PANEL`):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.usb.yml logs tailscale tailscale-panel
+```
+
+To let operators open the CRM **without** Tailscale, set `PANEL_SERVE_CONFIG=tailscale-serve-panel-public.json` in `.env` (the CRM link becomes public; the login is still protected by the attempt limit below). The Cloudflare quick tunnel is now a fallback for the **landings** only.
+
+**Production mode** (`docker-compose.prod.yml` + Caddy): set `LANDING_DOMAIN` (e.g. `lp.your-domain.com`) next to `CRM_DOMAIN`; Caddy sends it to `frontend:8080`.
+
+**Also hardened**
+- `/auth/login` locks for 15 minutes after 5 failed attempts from the same IP + email, or 30 failures from one IP (HTTP 429).
+- `/docs` and `/openapi.json` are no longer reachable through the public links (use `http://localhost:8000/docs` on the machine itself).
+
 ## Landing pages (built into the CRM)
 
-Create the pages your ads point to from the **Landings** tab (admin only). No separate hosting: the backend serves each page at `https://<your-domain>/l/<route>` through the same domain as the panel, and uploaded images live in `data/uploads/` (a Docker volume).
+Create the pages your ads point to from the **Landings** tab (admin only). No separate hosting: the backend serves each page at `https://<landings-link>/l/<route>` — a link **different from the CRM's** (see *Two separate links* below) — and uploaded images live in `data/uploads/` (a Docker volume).
 
 **Editor tabs**
 
@@ -231,8 +256,8 @@ Create the pages your ads point to from the **Landings** tab (admin only). No se
 **Set it up**
 
 ```env
-# .env — optional: domain shown in the links (defaults to the panel's own domain)
-LANDING_PUBLIC_URL=https://your-domain.com
+# .env — the public landings link (used for the links shown in the panel and in your ads)
+LANDING_PUBLIC_URL=https://universia.your-net.ts.net
 ```
 
 After updating, run `git pull` and `docker compose up -d --build` (a new `data/uploads` volume is created). Pages are served with `noindex`, every text is HTML-escaped, uploaded images are checked by their real content (PNG / JPG / WEBP / GIF, max 5 MB) and the public endpoints are rate-limited per IP.
@@ -278,7 +303,7 @@ sequenceDiagram
 
 ## API
 
-Full documentation at `/docs`. The main endpoints:
+Interactive documentation at `http://localhost:8000/docs` (local only; it is not exposed through the public links). The main endpoints:
 
 | Endpoint | Purpose |
 |---|---|

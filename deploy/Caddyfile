@@ -4,6 +4,13 @@
 	reverse_proxy frontend:80
 }
 
+# LANDINGS: dominio aparte y público. Va al puerto 8080 del frontend, que solo deja pasar
+# /l/<ruta> y /uploads/: el login y la API no existen en este dominio (todo lo demás da 404).
+{$LANDING_DOMAIN} {
+	encode gzip
+	reverse_proxy frontend:8080
+}
+
 # Dashboard de WAHA, con una capa extra de usuario/clave antes del login propio de WAHA
 {$WAHA_DOMAIN} {
 	basic_auth {

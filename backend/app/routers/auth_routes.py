@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,15 +8,19 @@ from app.deps import get_current_user
 from app.models import User
 from app.schemas import TokenOut, UserOut
 from app.security import create_access_token, verify_password
+from app.services import ratelimit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=TokenOut)
-def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)) -> TokenOut:
+def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)) -> TokenOut:
+    ratelimit.login_check(request, form.username)
     user = db.scalar(select(User).where(User.email == form.username))
     if user is None or not user.is_active or not verify_password(form.password, user.hashed_password):
+        ratelimit.login_failed(request, form.username)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o contraseña incorrectos")
+    ratelimit.login_succeeded(request, form.username)
     return TokenOut(access_token=create_access_token(user.id))
 
 

@@ -1,5 +1,6 @@
 # Producción: un solo dominio, dos subdominios, HTTPS automático.
 #   https://crm.tudominio.com   -> panel del CRM
+#   https://tudominio-landings.com (o lp.tudominio.com) -> SOLO las landings (público)
 #   https://waha.tudominio.com  -> dashboard de WAHA (también dentro del panel, pestaña "WAHA")
 # Uso:  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 # Requiere Docker Compose v2.24+ (por "!reset").
@@ -13,6 +14,7 @@ services:
     environment:
       CRM_DOMAIN: ${CRM_DOMAIN}
       WAHA_DOMAIN: ${WAHA_DOMAIN}
+      LANDING_DOMAIN: ${LANDING_DOMAIN}
       WAHA_BASIC_USER: ${WAHA_BASIC_USER:-admin}
       WAHA_BASIC_HASH: ${WAHA_BASIC_HASH}
     volumes:
@@ -36,6 +38,7 @@ services:
       CORS_ORIGINS: https://${CRM_DOMAIN}
       WAHA_PUBLIC_URL: https://${WAHA_DOMAIN}
       LANDING_ORIGINS: ${LANDING_ORIGINS:-}
+      LANDING_PUBLIC_URL: https://${LANDING_DOMAIN}
   frontend:
     ports: !reset []
 
