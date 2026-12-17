@@ -115,6 +115,16 @@ class LandingCreate(BaseModel):
         return _check_slug(v) if v else None
 
 
+HOST_RE = re.compile(r"^(?=.{4,200}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
+
+
+def check_host(v: str) -> str:
+    host = v.strip().lower().removeprefix("https://").removeprefix("http://").strip("/")
+    if not HOST_RE.match(host):
+        raise ValueError("Escribí solo el dominio, por ejemplo promo.tudominio.com")
+    return host
+
+
 class LandingGeneralUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     slug: str | None = None
@@ -124,11 +134,17 @@ class LandingGeneralUpdate(BaseModel):
     redirect_seconds: int | None = Field(default=None, ge=1, le=60)
     all_numbers: bool | None = None
     number_ids: list[int] | None = None
+    domain: str | None = None  # "" = quitar el link propio
 
     @field_validator("slug")
     @classmethod
     def _slug(cls, v: str | None) -> str | None:
         return _check_slug(v) if v is not None else None
+
+    @field_validator("domain")
+    @classmethod
+    def _domain(cls, v: str | None) -> str | None:
+        return check_host(v) if v else v
 
 
 class LandingMetaUpdate(BaseModel):
@@ -153,6 +169,8 @@ class LandingOut(BaseModel):
     name: str
     slug: str
     status: str
+    domain: str | None = None
+    public_url: str = ""  # link que se comparte; "/l/<ruta>" si todavía no hay dominio configurado
     wa_message: str
     auto_redirect: bool
     redirect_seconds: int

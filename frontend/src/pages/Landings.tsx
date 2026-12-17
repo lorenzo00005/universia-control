@@ -6,8 +6,8 @@ type EditorTab = "general" | "meta" | "design" | "stats";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Error inesperado");
 
-/** Link público de una landing: usa el dominio configurado (LANDING_PUBLIC_URL) o el del panel. */
-const publicUrl = (base: string, slug: string) => `${(base || window.location.origin).replace(/\/$/, "")}/l/${slug}`;
+/** Link público de una landing: lo arma el servidor (link propio, dominio base o link compartido); si falta, el del panel. */
+const linkOf = (l: Landing) => (l.public_url.startsWith("/") ? `${window.location.origin}${l.public_url}` : l.public_url);
 
 function Preview({ load, mode = "desktop", deps }: { load: () => Promise<string>; mode?: "desktop" | "mobile"; deps: unknown[] }) {
   const [html, setHtml] = useState("");
@@ -200,8 +200,8 @@ function StatsTab({ landing }: { landing: Landing }) {
   );
 }
 
-function Editor({ initial, numbers, baseUrl, onClose, onChanged }: {
-  initial: Landing; numbers: WaNumber[]; baseUrl: string; onClose: () => void; onChanged: (l: Landing) => void;
+function Editor({ initial, numbers, onClose, onChanged }: {
+  initial: Landing; numbers: WaNumber[]; onClose: () => void; onChanged: (l: Landing) => void;
 }) {
   const [landing, setLanding] = useState(initial);
   const [tab, setTab] = useState<EditorTab>("general");
@@ -212,6 +212,7 @@ function Editor({ initial, numbers, baseUrl, onClose, onChanged }: {
 
   const [name, setName] = useState(initial.name);
   const [slug, setSlug] = useState(initial.slug);
+  const [domain, setDomain] = useState(initial.domain ?? "");
   const [active, setActive] = useState(initial.status === "active");
   const [message, setMessage] = useState(initial.wa_message);
   const [auto, setAuto] = useState(initial.auto_redirect);
@@ -223,7 +224,7 @@ function Editor({ initial, numbers, baseUrl, onClose, onChanged }: {
   const [token, setToken] = useState("");
   const [testCode, setTestCode] = useState(initial.meta_test_event_code ?? "");
 
-  const link = publicUrl(baseUrl, slug);
+  const link = linkOf(landing);
   const fail = (e: unknown) => { setError(errText(e)); setNotice(""); };
 
   const apply = (updated: Landing, text: string) => {
@@ -239,10 +240,12 @@ function Editor({ initial, numbers, baseUrl, onClose, onChanged }: {
   };
 
   const saveGeneral = () => run(async () => {
-    apply(await api.updateLanding(landing.id, {
-      name, slug, status: active ? "active" : "paused", wa_message: message, auto_redirect: auto,
+    const updated = await api.updateLanding(landing.id, {
+      name, slug, domain: domain.trim(), status: active ? "active" : "paused", wa_message: message, auto_redirect: auto,
       redirect_seconds: seconds, all_numbers: allNumbers, number_ids: numberIds,
-    }), "Guardado");
+    });
+    setDomain(updated.domain ?? "");
+    apply(updated, "Guardado");
   });
   const saveDesign = () => run(async () => { apply(await api.saveLandingDesign(landing.id, design), "Diseño guardado"); });
   const saveMeta = () => run(async () => {
@@ -285,8 +288,11 @@ function Editor({ initial, numbers, baseUrl, onClose, onChanged }: {
         {tab === "general" && (
           <div className="lp-form">
             <Field label="Nombre"><input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></Field>
-            <Field label="Ruta" hint={link}>
+            <Field label="Ruta" hint="Identifica la landing dentro del sistema">
               <input value={slug} maxLength={60} onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} />
+            </Field>
+            <Field label="Link propio (opcional)" hint={`Link actual: ${link}. Si lo completás, esa dirección muestra solo esta landing (ej: promo.tudominio.com).`}>
+              <input value={domain} maxLength={200} placeholder="promo.tudominio.com" onChange={(e) => setDomain(e.target.value.toLowerCase().trim())} />
             </Field>
             <Toggle label="Landing activa" checked={active} onChange={setActive} />
             <Field label="Mensaje de WhatsApp" hint="{ref} se reemplaza por el código que identifica el clic. {nombre} es opcional.">
@@ -361,7 +367,6 @@ function Thumb({ landing }: { landing: Landing }) {
 export default function Landings() {
   const [items, setItems] = useState<Landing[] | null>(null);
   const [numbers, setNumbers] = useState<WaNumber[]>([]);
-  const [baseUrl, setBaseUrl] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -371,7 +376,6 @@ export default function Landings() {
   useEffect(() => {
     load();
     api.numbers().then(setNumbers).catch(() => undefined);
-    api.systemInfo().then((i) => setBaseUrl(i.landing_base_url)).catch(() => undefined);
   }, [load]);
 
   const current = useMemo(() => items?.find((l) => l.id === editing) ?? null, [items, editing]);
@@ -389,7 +393,7 @@ export default function Landings() {
     try { await fn(); await load(); setError(""); if (text) setNotice(text); } catch (e) { setError(errText(e)); }
   };
   const copyLink = async (l: Landing) => {
-    const url = publicUrl(baseUrl, l.slug);
+    const url = linkOf(l);
     try { await navigator.clipboard.writeText(url); setNotice("Link copiado"); } catch { setNotice(url); }
   };
 
@@ -399,7 +403,6 @@ export default function Landings() {
         key={current.id}
         initial={current}
         numbers={numbers}
-        baseUrl={baseUrl}
         onClose={() => { setEditing(null); load(); }}
         onChanged={(l) => setItems((list) => list?.map((x) => (x.id === l.id ? l : x)) ?? list)}
       />
@@ -427,14 +430,14 @@ export default function Landings() {
               <strong>{l.name}</strong>
               <span className={l.status === "active" ? "status s-WORKING" : "status"}>{l.status === "active" ? "Activa" : "Pausada"}</span>
             </div>
-            <code className="lp-url">{publicUrl(baseUrl, l.slug)}</code>
+            <code className="lp-url">{linkOf(l)}</code>
             <p className="muted small">
               {l.views} visitas · {l.clicks} clics · {l.meta_pixel_id && l.has_meta_token ? "Meta: Pixel y token propios" : "Meta: usa el Pixel general"}
             </p>
             <div className="actions">
               <button onClick={() => copyLink(l)}>Copiar link</button>
               <button className="primary" onClick={() => setEditing(l.id)}>Editar</button>
-              <a className="btn-link" href={publicUrl(baseUrl, l.slug)} target="_blank" rel="noreferrer">Abrir</a>
+              <a className="btn-link" href={linkOf(l)} target="_blank" rel="noreferrer">Abrir</a>
               <button className="ghost" onClick={() => act(() => api.duplicateLanding(l.id), "Copia creada (pausada)")}>Duplicar</button>
               <button
                 className="danger"

@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     # Dirección pública del CRM para armar los links de las landings (vacío: la del navegador)
     landing_public_url: str = ""
+    # Dominio base: cada landing queda en https://<ruta>.<dominio base> (DNS comodín *.<dominio base>)
+    landing_base_domain: str = ""
     # Dominios de las landings que llaman a /track/click (separados por coma)
     landing_origins: str = ""
     # Meta Conversions API (Pixel). Sin estos datos los eventos quedan en "not_configured".

@@ -166,6 +166,7 @@ class Landing(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     slug: Mapped[str] = mapped_column(String(60), unique=True, index=True)
+    domain: Mapped[str | None] = mapped_column(String(200), index=True, default=None)  # link propio (host), único
     status: Mapped[str] = mapped_column(String(10), default="active")  # active | paused
     wa_message: Mapped[str] = mapped_column(String(500), default="Hola, quiero más información. Código: {ref}")
     auto_redirect: Mapped[bool] = mapped_column(default=False)

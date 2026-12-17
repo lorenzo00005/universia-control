@@ -215,30 +215,47 @@ An **external USB 3 SSD** with its own Linux. Plug it into any PC, boot that PC 
 
 **Careful with WhatsApp:** every time you connect from a different network, the number logs in from another IP and location, which can trigger alerts. Always use it from 1 or 2 places. With the USB unplugged, no messages come in and WAHA does not import history.
 
-## Two separate links: CRM and landings
+## Two separate links: CRM and landings (and one link per landing)
 
-Landings are public by definition; the CRM is not. If both lived on the same domain, anyone could open the login by trimming the URL, so they are served on **different links**, and the landings one only exposes the landing routes:
+Landings are public by definition; the CRM is not. If both lived on the same address, anyone could reach the login by trimming the URL. So:
 
-| | Who opens it | What it serves |
+- **The CRM has its own link**, private by default.
+- **Every landing has its own link.** The root of that link *is* the landing (`https://promo.your-domain.com/`) and nothing else exists there: no `/l/…`, no login, no API. `/`, `/paneladmin`, `/auth/login`, `/docs`, `/landings`, `/numbers`, `/ws`… all answer **404**, and one landing's link never serves another landing.
+
+How it is built: the `frontend` container runs two nginx servers — port `80` (panel, `nginx.conf`) and port `8080` (landings only, `nginx-landings.conf`). The backend picks the landing by the `Host` of the request (`/l/_by-host`). In the panel, **Landings → General → "Link propio"** shows and sets each landing's address.
+
+### Where each landing's link comes from (first match wins)
+
+| Setup | Link of a new landing | What you need |
 |---|---|---|
-| **Landings link** (e.g. `https://universia.<net>.ts.net`) | Everyone (ads, customers) | Only `/l/<route>` (page, visit, click) and `/uploads/`. Anything else — `/`, `/auth/login`, `/docs`, `/landings`, `/numbers`, `/ws`… — answers **404**: the login does not exist there. |
-| **CRM link** (e.g. `https://crm.<net>.ts.net`) | Your team | The full panel + API. **Private by default** (Tailscale Serve, no Funnel): only devices signed in to your Tailscale network can reach it. |
+| **Own domain per landing** | `https://promo.your-domain.com` (what you type in *Link propio*) | A DNS record to your server / tunnel |
+| **Base domain (automatic)** | `https://<route>.<LANDING_BASE_DOMAIN>` — appears the moment you create the landing | One wildcard DNS record `*.lp.your-domain.com` and `LANDING_BASE_DOMAIN=lp.your-domain.com` |
+| **No domain (Tailscale)** | `https://<name>.<your-net>.ts.net` — one Tailscale node per landing | `usb/landing-link.sh add <name>`, then paste the address in *Link propio* |
+| Shared link (fallback) | `https://universia.<net>.ts.net/l/<route>` | `LANDING_PUBLIC_URL` |
 
-How it is built: the `frontend` container has two nginx servers — port `80` (panel, `nginx.conf`) and port `8080` (landings only, `nginx-landings.conf`). Each link is its own tunnel pointing at one of them.
+**Production (Caddy)** — recommended: set `LANDING_BASE_DOMAIN`, create the wildcard DNS record, and every landing gets HTTPS and its own link automatically. Caddy only requests a certificate for domains the backend confirms exist (`/l/_domain-ok`), so nobody can burn your Let's Encrypt quota. A custom domain also works: point its DNS to the server and type it in *Link propio*.
 
-**USB / Tailscale mode** (`docker-compose.usb.yml`): two Tailscale nodes, `universia` (Funnel → `:8080`) and `crm` (Serve → `:80`). The first time, sign each one in from its logs (or set `TS_AUTHKEY` / `TS_AUTHKEY_PANEL`):
+**USB / Tailscale mode** (`docker-compose.usb.yml`):
+- `universia` (Funnel → `:8080`): shared public link for `/l/<route>` pages.
+- `crm` (Serve → `:80`): the CRM, **private** (only devices signed in to your Tailscale network). Set `PANEL_SERVE_CONFIG=tailscale-serve-panel-public.json` in `.env` to open it to the internet.
+- One more public link per landing, without buying a domain:
+
+```bash
+usb/landing-link.sh add peluche   # creates the node; open the Tailscale sign-in link it prints
+# then in the CRM: Landings -> peluche -> General -> Link propio = peluche.<your-net>.ts.net
+```
+
+The first time, sign each node in from its logs (or set `TS_AUTHKEY` / `TS_AUTHKEY_PANEL`):
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.usb.yml logs tailscale tailscale-panel
 ```
 
-To let operators open the CRM **without** Tailscale, set `PANEL_SERVE_CONFIG=tailscale-serve-panel-public.json` in `.env` (the CRM link becomes public; the login is still protected by the attempt limit below). The Cloudflare quick tunnel is now a fallback for the **landings** only.
-
-**Production mode** (`docker-compose.prod.yml` + Caddy): set `LANDING_DOMAIN` (e.g. `lp.your-domain.com`) next to `CRM_DOMAIN`; Caddy sends it to `frontend:8080`.
+The Cloudflare quick tunnel is only a random-link fallback for landings.
 
 **Also hardened**
 - `/auth/login` locks for 15 minutes after 5 failed attempts from the same IP + email, or 30 failures from one IP (HTTP 429).
-- `/docs` and `/openapi.json` are no longer reachable through the public links (use `http://localhost:8000/docs` on the machine itself).
+- `/docs` and `/openapi.json` are no longer reachable through any public link (use `http://localhost:8000/docs` on the machine itself).
 
 ## Landing pages (built into the CRM)
 

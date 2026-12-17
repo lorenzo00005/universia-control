@@ -234,3 +234,64 @@ def test_capi_uses_landing_credentials(client, auth, number, monkeypatch):
     assert "TEST777" in seen["body"]
     monkeypatch.delenv("META_PIXEL_ID"); monkeypatch.delenv("META_ACCESS_TOKEN")
     get_settings.cache_clear()
+
+
+# ---------- link propio por landing ----------
+def host(h):
+    return {"Host": h}
+
+
+def test_own_domain_serves_only_its_landing_at_root(client, auth, number):
+    working_number(number)
+    a, b = make(client, auth), make(client, auth)
+    r = client.patch(f"/landings/{a['id']}", json={"domain": "https://Promo.Midominio.com/"}, headers=auth)
+    assert r.status_code == 200 and r.json()["domain"] == "promo.midominio.com"
+    assert r.json()["public_url"] == "https://promo.midominio.com"
+    # la raíz del dominio muestra la landing
+    page = client.get("/l/_by-host", headers=host("promo.midominio.com"))
+    assert page.status_code == 200 and "Escribinos por WhatsApp" in page.text
+    # en ese dominio no se sirve ninguna otra landing
+    assert client.get(f"/l/{b['slug']}", headers=host("promo.midominio.com")).status_code == 404
+    assert client.post(f"/l/{b['slug']}/visit", json={}, headers=host("promo.midominio.com")).status_code == 404
+    # su propia landing sí funciona en el dominio (visita y clic)
+    code = client.post(f"/l/{a['slug']}/visit", json={}, headers=host("promo.midominio.com")).json()["code"]
+    assert client.post(f"/l/{a['slug']}/go", json={"code": code}, headers=host("promo.midominio.com")).status_code == 200
+    # un host desconocido no muestra nada en la raíz
+    assert client.get("/l/_by-host", headers=host("otro.com")).status_code == 404
+
+
+def test_domain_must_be_unique_and_valid(client, auth):
+    a, b = make(client, auth), make(client, auth)
+    client.patch(f"/landings/{a['id']}", json={"domain": "uno.midominio.com"}, headers=auth)
+    r = client.patch(f"/landings/{b['id']}", json={"domain": "uno.midominio.com"}, headers=auth)
+    assert r.status_code == 409
+    for bad in ("no es dominio", "x", "a b.com", "http://"):
+        assert client.patch(f"/landings/{b['id']}", json={"domain": bad}, headers=auth).status_code == 422, bad
+    cleared = client.patch(f"/landings/{a['id']}", json={"domain": ""}, headers=auth).json()
+    assert cleared["domain"] is None
+
+
+def test_base_domain_gives_every_landing_its_own_subdomain(client, auth, monkeypatch):
+    monkeypatch.setenv("LANDING_BASE_DOMAIN", "lp.ejemplo.com")
+    get_settings.cache_clear()
+    try:
+        a = make(client, auth)
+        assert a["public_url"] == f"https://{a['slug']}.lp.ejemplo.com"
+        assert client.get("/l/_by-host", headers=host(f"{a['slug']}.lp.ejemplo.com")).status_code == 200
+        assert client.get("/l/_by-host", headers=host("otro.lp.ejemplo.com")).status_code == 404
+        assert client.get("/l/_by-host", headers=host(f"x.{a['slug']}.lp.ejemplo.com")).status_code == 404
+        r = client.patch(f"/landings/{a['id']}", json={"domain": "algo.lp.ejemplo.com"}, headers=auth)
+        assert r.status_code == 422  # ya lo cubre el link automático
+        # Caddy pregunta antes de emitir certificados
+        assert client.get("/l/_domain-ok", params={"domain": f"{a['slug']}.lp.ejemplo.com"}).status_code == 200
+        assert client.get("/l/_domain-ok", params={"domain": "cualquiera.lp.ejemplo.com"}).status_code == 404
+        client.patch(f"/landings/{a['id']}", json={"status": "paused"}, headers=auth)
+        assert client.get("/l/_domain-ok", params={"domain": f"{a['slug']}.lp.ejemplo.com"}).status_code == 404
+    finally:
+        monkeypatch.delenv("LANDING_BASE_DOMAIN")
+        get_settings.cache_clear()
+
+
+def test_public_url_falls_back_to_shared_path(client, auth):
+    a = make(client, auth)
+    assert a["public_url"] == f"/l/{a['slug']}"

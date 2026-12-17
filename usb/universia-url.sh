@@ -6,6 +6,7 @@
 set -u
 cd "$(dirname "$0")/.."
 COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.usb.yml)
+[ -f docker-compose.links.yml ] && COMPOSE+=(-f docker-compose.links.yml)   # links propios por landing (usb/landing-link.sh)
 
 until docker info >/dev/null 2>&1; do sleep 3; done
 "${COMPOSE[@]}" up -d --build

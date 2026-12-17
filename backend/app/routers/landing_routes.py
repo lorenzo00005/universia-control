@@ -21,6 +21,7 @@ from app.schemas_landing import (
     LandingStats, PreviewIn,
 )
 from app.services import landing_files
+from app.services.landing_hosts import base_domain, public_url
 from app.services.landing_render import render_landing
 
 router = APIRouter(prefix="/landings", tags=["landings"], dependencies=[Depends(require_admin)])
@@ -78,6 +79,7 @@ def to_out(db: Session, landings: list[Landing]) -> list[LandingOut]:
         out.append(
             LandingOut(
                 id=landing.id, name=landing.name, slug=landing.slug, status=landing.status,
+                domain=landing.domain, public_url=public_url(landing),
                 wa_message=landing.wa_message, auto_redirect=landing.auto_redirect,
                 redirect_seconds=landing.redirect_seconds, all_numbers=landing.all_numbers,
                 number_ids=sorted(numbers[landing.id]), meta_pixel_id=landing.meta_pixel_id,
@@ -139,7 +141,15 @@ def preview_saved(landing_id: int, db: Session = Depends(get_db)):
 @router.patch("/{landing_id}", response_model=LandingOut)
 def update_general(landing_id: int, data: LandingGeneralUpdate, db: Session = Depends(get_db)):
     landing = get_landing(db, landing_id)
-    changes = data.model_dump(exclude_unset=True, exclude={"number_ids"})
+    changes = data.model_dump(exclude_unset=True, exclude={"number_ids", "domain"})
+    if "domain" in data.model_fields_set:
+        domain = data.domain or None
+        base = base_domain()
+        if domain and base and (domain == base or domain.endswith("." + base)):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Ese dominio ya lo usa el link automático; usá otro")
+        if domain and db.scalar(select(Landing.id).where(Landing.domain == domain, Landing.id != landing.id)):
+            raise HTTPException(status.HTTP_409_CONFLICT, "Otra landing ya usa ese dominio")
+        landing.domain = domain
     if "slug" in changes and changes["slug"] != landing.slug:
         if db.scalar(select(Landing.id).where(Landing.slug == changes["slug"])):
             raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe una landing con esa ruta")

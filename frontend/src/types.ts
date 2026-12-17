@@ -36,7 +36,7 @@ export interface LandingDesign {
   show_hero: boolean; show_benefits: boolean; show_trust: boolean; show_footer: boolean;
 }
 export interface Landing {
-  id: number; name: string; slug: string; status: "active" | "paused"; wa_message: string;
+  id: number; name: string; slug: string; status: "active" | "paused"; domain: string | null; public_url: string; wa_message: string;
   auto_redirect: boolean; redirect_seconds: number; all_numbers: boolean; number_ids: number[];
   meta_pixel_id: string | null; has_meta_token: boolean; meta_token_hint: string | null; meta_test_event_code: string | null;
   design: LandingDesign; views: number; clicks: number; created_at: string; updated_at: string;

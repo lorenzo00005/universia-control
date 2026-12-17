@@ -17,3 +17,7 @@ dist/
 # Respaldos y link del túnel (locales)
 backups/
 URL-ACTUAL.txt
+
+# Links propios por landing (generados por usb/landing-link.sh)
+docker-compose.links.yml
+deploy/landing-links.txt
