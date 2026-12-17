@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     admin_email: str = "admin@example.com"
     admin_password: str = "change-me"
     cors_origins: str = "http://localhost:5173"
+    # Carpeta donde se guardan las imágenes que se suben a las landings (en Docker: un volumen)
+    upload_dir: str = "uploads"
+    # Dirección pública del CRM para armar los links de las landings (vacío: la del navegador)
+    landing_public_url: str = ""
     # Dominios de las landings que llaman a /track/click (separados por coma)
     landing_origins: str = ""
     # Meta Conversions API (Pixel). Sin estos datos los eventos quedan en "not_configured".

@@ -52,6 +52,7 @@ If you serve customers on WhatsApp with several phones, you end up jumping from 
 | 🧲 | **Sales pipeline** | Kanban board (*Nuevo → Contactado → Calificado → Propuesta → Ganado / Perdido*); drag and drop to move cards |
 | 👥 | **Team** | JWT login, administrator / operator roles and conversation assignment |
 | 📊 | **Data for reports and Meta Ads** | Stores the time of the first message and the first reply, the `ctwa_clid` from Click-to-WhatsApp ads (when it arrives) and each session's status history |
+| 🖼️ | **Landing builder** | A *Landings* tab (admins) to create ad landing pages inside the CRM: texts, colors, logo / hero / background images, animations, live phone / desktop preview, per-landing Meta Pixel and token, which numbers receive the clicks, and per-landing metrics |
 | 🩺 | **Diagnostics** | `GET /webhooks/recent` shows the latest webhooks received and processing errors |
 
 ## How it works
@@ -214,6 +215,28 @@ An **external USB 3 SSD** with its own Linux. Plug it into any PC, boot that PC 
 
 **Careful with WhatsApp:** every time you connect from a different network, the number logs in from another IP and location, which can trigger alerts. Always use it from 1 or 2 places. With the USB unplugged, no messages come in and WAHA does not import history.
 
+## Landing pages (built into the CRM)
+
+Create the pages your ads point to from the **Landings** tab (admin only). No separate hosting: the backend serves each page at `https://<your-domain>/l/<route>` through the same domain as the panel, and uploaded images live in `data/uploads/` (a Docker volume).
+
+**Editor tabs**
+
+- **General** – name, route, active / paused, the WhatsApp message (`{ref}` becomes the click code `[ABC123]`, `{nombre}` is optional), auto-redirect with a countdown, and which numbers receive the clicks (all connected numbers, or a selection; clicks go to the number that has received the fewest).
+- **Meta Pixel** – Pixel ID, Conversions API token (stored server-side, never shown again — only the last 4 characters) and an optional test event code. If a landing has both Pixel and token, sales that came from it are sent to *its* Pixel; otherwise the global `.env` values are used.
+- **Diseño** – texts, colors, images, sizes, animations (shine / pulse button, aurora, stars, floating images, glass cards) and an optional "ask for the name first" step. A live preview (phone / desktop) updates while you edit.
+- **Métricas** – visits, button clicks, chats that arrived and sales per landing.
+
+**How the click is tracked.** The page registers the visit (`fbclid`, `_fbc`, `_fbp`, UTM) and gets a click code; the button asks the backend for a `wa.me` link with that code in the message. When the customer's first message arrives, the existing attribution links the chat to the click, and the sale later goes to Meta as before.
+
+**Set it up**
+
+```env
+# .env — optional: domain shown in the links (defaults to the panel's own domain)
+LANDING_PUBLIC_URL=https://your-domain.com
+```
+
+After updating, run `git pull` and `docker compose up -d --build` (a new `data/uploads` volume is created). Pages are served with `noindex`, every text is HTML-escaped, uploaded images are checked by their real content (PNG / JPG / WEBP / GIF, max 5 MB) and the public endpoints are rate-limited per IP.
+
 ## Meta Pixel connection (sale → Purchase)
 
 Designed for the **ad → landing → WhatsApp** flow. When you mark a chat as a sale, the CRM sends a `Purchase` event to Meta's **Conversions API**, attributed to the ad.
@@ -260,6 +283,8 @@ Full documentation at `/docs`. The main endpoints:
 | Endpoint | Purpose |
 |---|---|
 | `POST /auth/login` · `GET /auth/me` | Authentication |
+| `GET /l/{route}` · `POST /l/{route}/visit` · `POST /l/{route}/go` (public) | Landing page, visit registration and WhatsApp link |
+| `GET/POST /landings` · `PATCH /landings/{id}` · `PUT /landings/{id}/design` · `PATCH /landings/{id}/meta` · `POST /landings/{id}/images` · `GET /landings/{id}/stats` (admin) | Landing builder |
 | `POST /track/click` (public) · `POST /conversations/{id}/sale` · `GET /conversions` · `POST /conversions/{id}/retry` | Click tracking and sending sales to Meta |
 | `GET/POST /numbers` · `POST /numbers/sync` · `GET /numbers/{id}/qr` · `/status` · `POST /numbers/{id}/restart` · `DELETE /numbers/{id}` | WhatsApp numbers |
 | `GET /conversations` · `GET/POST /conversations/{id}/messages` · `PATCH /conversations/{id}` · `POST /conversations/{id}/read` | Inbox |

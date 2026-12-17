@@ -23,3 +23,25 @@ export type RealtimeEvent =
   | { type: "ack"; message_id: number; ack: number };
 
 export interface FxRate { rate: number; source: "dolarapi" | "cache" | "fallback"; updated_at: string | null; enabled: boolean }
+
+export interface LandingDesign {
+  kicker: string; title: string; highlight: string; subtitle: string; cta_text: string; cta_note: string;
+  trust_text: string; benefits: string[]; badges: string[]; footer: string;
+  align: "left" | "center" | "right";
+  bg_color: string; primary_color: string; kicker_color: string; button_color: string; button_text_color: string; text_color: string;
+  logo_url: string; hero_url: string; background_url: string; logo_size: number; hero_size: number; overlay: number;
+  button_anim: "none" | "shine" | "pulse";
+  aurora: boolean; stars: boolean; float_images: boolean; glass_cards: boolean; fade_in: boolean; force_motion: boolean;
+  ask_name: boolean; ask_name_label: string;
+  show_hero: boolean; show_benefits: boolean; show_trust: boolean; show_footer: boolean;
+}
+export interface Landing {
+  id: number; name: string; slug: string; status: "active" | "paused"; wa_message: string;
+  auto_redirect: boolean; redirect_seconds: number; all_numbers: boolean; number_ids: number[];
+  meta_pixel_id: string | null; has_meta_token: boolean; meta_token_hint: string | null; meta_test_event_code: string | null;
+  design: LandingDesign; views: number; clicks: number; created_at: string; updated_at: string;
+}
+export interface LandingStats {
+  days: number; views: number; clicks: number; chats: number; sales: number;
+  click_rate: number | null; chat_rate: number | null;
+}

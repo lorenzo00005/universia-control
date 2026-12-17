@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 
@@ -11,8 +12,10 @@ from app.routers import (
     auth_routes,
     conversation_routes,
     fx_routes,
+    landing_routes,
     number_routes,
     pipeline_routes,
+    public_landing_routes,
     system_routes,
     tracking_routes,
     user_routes,
@@ -20,6 +23,7 @@ from app.routers import (
     ws_routes,
 )
 from app.security import hash_password
+from app.services.landing_files import upload_dir
 
 DEFAULT_STAGES = [
     ("Nuevo", False, False),
@@ -69,8 +73,9 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
-for module in (auth_routes, fx_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
+for module in (auth_routes, fx_routes, landing_routes, public_landing_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
     app.include_router(module.router)
+app.mount("/uploads", StaticFiles(directory=str(upload_dir())), name="uploads")
 
 
 @app.get("/health", tags=["ops"])

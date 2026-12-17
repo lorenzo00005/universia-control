@@ -1,4 +1,4 @@
-import type { Conversation, FxRate, Message, Stage, User, WaNumber } from "./types";
+import type { Conversation, FxRate, Landing, LandingDesign, LandingStats, Message, Stage, User, WaNumber } from "./types";
 
 const TOKEN_KEY = "rcm_token";
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
@@ -54,7 +54,7 @@ export const api = {
     return (await res.json()).access_token as string;
   },
   me: () => request<User>("/auth/me"),
-  systemInfo: () => request<{ waha_dashboard_url: string }>("/system/info"),
+  systemInfo: () => request<{ waha_dashboard_url: string; landing_base_url: string }>("/system/info"),
   users: () => request<User[]>("/users"),
 
   numbers: () => request<WaNumber[]>("/numbers"),
@@ -87,4 +87,39 @@ export const api = {
     request<Conversation>(`/conversations/${id}/sale`, { method: "POST", ...json({ value }) }),
   // Cotización del dólar blue con la que el backend convierte las ventas en pesos a USD
   usdBlue: () => request<FxRate>("/fx/usd-blue"),
+
+  // ---- Landings ----
+  landings: () => request<Landing[]>("/landings"),
+  createLanding: (name: string) => request<Landing>("/landings", { method: "POST", ...json({ name }) }),
+  updateLanding: (id: number, changes: Partial<Pick<Landing, "name" | "slug" | "status" | "wa_message" | "auto_redirect" | "redirect_seconds" | "all_numbers" | "number_ids">>) =>
+    request<Landing>(`/landings/${id}`, { method: "PATCH", ...json(changes) }),
+  saveLandingDesign: (id: number, design: LandingDesign) =>
+    request<Landing>(`/landings/${id}/design`, { method: "PUT", ...json(design) }),
+  saveLandingMeta: (id: number, changes: { meta_pixel_id?: string | null; meta_access_token?: string; clear_meta_token?: boolean; meta_test_event_code?: string | null }) =>
+    request<Landing>(`/landings/${id}/meta`, { method: "PATCH", ...json(changes) }),
+  duplicateLanding: (id: number) => request<Landing>(`/landings/${id}/duplicate`, { method: "POST" }),
+  deleteLanding: (id: number) => request<void>(`/landings/${id}`, { method: "DELETE" }),
+  landingStats: (id: number, days: number) => request<LandingStats>(`/landings/${id}/stats?days=${days}`),
+  async uploadLandingImage(id: number, kind: "logo" | "hero" | "background", file: File): Promise<string> {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch(`/landings/${id}/images?kind=${kind}`, { method: "POST", body: form, headers: authHeaders() });
+    if (!res.ok) throw await failure(res);
+    return (await res.json()).url as string;
+  },
+  // HTML de la vista previa (borrador sin guardar o landing guardada), para mostrar en un iframe
+  async previewDraft(design: LandingDesign, auto_redirect: boolean, redirect_seconds: number): Promise<string> {
+    const res = await fetch("/landings/preview", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ design, auto_redirect, redirect_seconds }),
+    });
+    if (!res.ok) throw await failure(res);
+    return res.text();
+  },
+  async previewSaved(id: number): Promise<string> {
+    const res = await fetch(`/landings/${id}/preview`, { headers: authHeaders() });
+    if (!res.ok) throw await failure(res);
+    return res.text();
+  },
 };

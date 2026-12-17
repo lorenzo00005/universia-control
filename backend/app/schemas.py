@@ -140,3 +140,4 @@ class FxRateOut(BaseModel):
 
 class SystemInfoOut(BaseModel):
     waha_dashboard_url: str
+    landing_base_url: str = ""

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -120,6 +120,7 @@ class ClickTrack(Base):
     utm_medium: Mapped[str | None] = mapped_column(String(160), default=None)
     utm_campaign: Mapped[str | None] = mapped_column(String(160), default=None)
     utm_content: Mapped[str | None] = mapped_column(String(160), default=None)
+    landing_id: Mapped[int | None] = mapped_column(ForeignKey("landings.id"), index=True, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -155,3 +156,47 @@ class ConversionEvent(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class Landing(Base):
+    """Página pública (/l/<slug>) que lleva al cliente a WhatsApp, con su propio diseño y Pixel."""
+
+    __tablename__ = "landings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    slug: Mapped[str] = mapped_column(String(60), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(10), default="active")  # active | paused
+    wa_message: Mapped[str] = mapped_column(String(500), default="Hola, quiero más información. Código: {ref}")
+    auto_redirect: Mapped[bool] = mapped_column(default=False)
+    redirect_seconds: Mapped[int] = mapped_column(default=5)
+    all_numbers: Mapped[bool] = mapped_column(default=True)
+    meta_pixel_id: Mapped[str | None] = mapped_column(String(40), default=None)
+    meta_access_token: Mapped[str | None] = mapped_column(String(500), default=None)
+    meta_test_event_code: Mapped[str | None] = mapped_column(String(60), default=None)
+    design: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class LandingNumber(Base):
+    """Números que pueden recibir los clics de una landing (si no usa 'todos los números')."""
+
+    __tablename__ = "landing_numbers"
+    __table_args__ = (UniqueConstraint("landing_id", "number_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    landing_id: Mapped[int] = mapped_column(ForeignKey("landings.id", ondelete="CASCADE"), index=True)
+    number_id: Mapped[int] = mapped_column(ForeignKey("whatsapp_numbers.id", ondelete="CASCADE"))
+
+
+class LandingEvent(Base):
+    """Visitas y clics al botón de cada landing, para las métricas."""
+
+    __tablename__ = "landing_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    landing_id: Mapped[int] = mapped_column(ForeignKey("landings.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(10))  # view | click
+    number_id: Mapped[int | None] = mapped_column(ForeignKey("whatsapp_numbers.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

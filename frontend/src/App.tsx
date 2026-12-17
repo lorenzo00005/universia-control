@@ -4,11 +4,12 @@ import Chat from "./pages/Chat";
 import Login from "./pages/Login";
 import Numbers from "./pages/Numbers";
 import Pipeline from "./pages/Pipeline";
+import Landings from "./pages/Landings";
 import Waha from "./pages/Waha";
 import { Icon, OrbitMark } from "./components";
 import type { User } from "./types";
 
-type Tab = "chat" | "pipeline" | "numbers" | "waha";
+type Tab = "chat" | "pipeline" | "numbers" | "landings" | "waha";
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -35,7 +36,7 @@ export default function App() {
     setTab("chat");
   };
 
-  const labels: Record<Tab, string> = { chat: "Chat", pipeline: "Pipeline", numbers: "Números", waha: "WAHA" };
+  const labels: Record<Tab, string> = { chat: "Chat", pipeline: "Pipeline", numbers: "Números", landings: "Landings", waha: "WAHA" };
 
   return (
     <div className="app">
@@ -43,7 +44,7 @@ export default function App() {
         <span className="brand" title="Universia Control">
           <OrbitMark size={30} />
         </span>
-        {(["chat", "pipeline", "numbers", "waha"] as Tab[]).filter((t) => t !== "waha" || user.role === "admin").map((t) => (
+        {(["chat", "pipeline", "numbers", "landings", "waha"] as Tab[]).filter((t) => (t !== "waha" && t !== "landings") || user.role === "admin").map((t) => (
           <button key={t} className={tab === t ? "rail-tab active" : "rail-tab"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>
             <Icon name={t} />
             <span>{labels[t]}</span>
@@ -66,6 +67,7 @@ export default function App() {
         {tab === "chat" && <Chat user={user} initialConversationId={openConversation} />}
         {tab === "pipeline" && <Pipeline onOpenChat={goToChat} />}
         {tab === "numbers" && <Numbers user={user} />}
+        {tab === "landings" && user.role === "admin" && <Landings />}
         {tab === "waha" && user.role === "admin" && <Waha />}
       </main>
     </div>

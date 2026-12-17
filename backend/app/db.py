@@ -35,6 +35,7 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     ("conversion_events", "original_value", "DOUBLE PRECISION"),
     ("conversion_events", "original_currency", "VARCHAR(3)"),
     ("conversion_events", "fx_rate", "DOUBLE PRECISION"),
+    ("click_tracks", "landing_id", "INTEGER"),
 ]
 
 

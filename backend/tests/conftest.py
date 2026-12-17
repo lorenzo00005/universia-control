@@ -1,4 +1,5 @@
 import os
+import tempfile
 
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["WEBHOOK_SECRET"] = "hook-secret"
@@ -8,6 +9,7 @@ os.environ["ADMIN_PASSWORD"] = "admin-pass"
 # Los tests de antes asumen montos en ARS; los de conversión la activan explícitamente (test_fx.py)
 os.environ["META_CONVERT_TO_USD"] = "false"
 os.environ.pop("USD_BLUE_FALLBACK_RATE", None)
+os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="uc-uploads-")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,6 +63,9 @@ def fake_provider(monkeypatch):
 
 @pytest.fixture()
 def client():
+    from app.services import ratelimit
+
+    ratelimit.reset()
     Base.metadata.drop_all(engine)  # base limpia en cada test
     with TestClient(app) as c:
         yield c

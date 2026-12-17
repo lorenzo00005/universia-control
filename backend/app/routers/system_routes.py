@@ -10,4 +10,7 @@ router = APIRouter(prefix="/system", tags=["system"])
 
 @router.get("/info", response_model=SystemInfoOut)
 def system_info(_: User = Depends(require_admin)) -> SystemInfoOut:
-    return SystemInfoOut(waha_dashboard_url=get_settings().waha_public_url.rstrip("/") + "/dashboard")
+    return SystemInfoOut(
+        waha_dashboard_url=get_settings().waha_public_url.rstrip("/") + "/dashboard",
+        landing_base_url=get_settings().landing_public_url.rstrip("/"),
+    )
