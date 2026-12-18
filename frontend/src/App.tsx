@@ -7,6 +7,8 @@ import Pipeline from "./pages/Pipeline";
 import Landings from "./pages/Landings";
 import Waha from "./pages/Waha";
 import { Icon, OrbitMark } from "./components";
+import { useMessageNotifications } from "./hooks/useMessageNotifications";
+import type { PermissionState } from "./notifications";
 import type { User } from "./types";
 
 type Tab = "chat" | "pipeline" | "numbers" | "landings" | "waha";
@@ -14,8 +16,6 @@ type Tab = "chat" | "pipeline" | "numbers" | "landings" | "waha";
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(Boolean(getToken()));
-  const [tab, setTab] = useState<Tab>("chat");
-  const [openConversation, setOpenConversation] = useState<number | null>(null);
 
   useEffect(() => {
     if (!getToken()) return;
@@ -30,11 +30,52 @@ export default function App() {
 
   if (checking) return <div className="center muted">Cargando…</div>;
   if (!user) return <Login onLogin={setUser} />;
+  return (
+    <Panel
+      user={user}
+      onLogout={() => {
+        setToken(null);
+        setUser(null);
+      }}
+    />
+  );
+}
+
+function NotifyBanner({ permission, onAsk, onClose }: { permission: PermissionState; onAsk: () => void; onClose: () => void }) {
+  if (permission === "unsupported" || permission === "granted") return null;
+  return (
+    <div className="notify-banner" role="region" aria-label="Notificaciones">
+      {permission === "default" ? (
+        <>
+          <span>
+            <strong>Activar notificaciones de mensajes nuevos</strong>
+            <span className="muted"> · Solo avisan con el panel abierto en una pestaña del navegador.</span>
+          </span>
+          <button className="primary" onClick={onAsk}>Activar</button>
+        </>
+      ) : (
+        <span>
+          <strong>Notificaciones bloqueadas.</strong>
+          <span className="muted"> Para habilitarlas tocá el candado de la barra de direcciones → Notificaciones → Permitir, y recargá. Solo avisan con el panel abierto en una pestaña.</span>
+        </span>
+      )}
+      <button className="ghost notify-close" onClick={onClose} aria-label="Cerrar aviso">×</button>
+    </div>
+  );
+}
+
+function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const [tab, setTab] = useState<Tab>("chat");
+  const [openConversation, setOpenConversation] = useState<number | null>(null);
+  const [openNonce, setOpenNonce] = useState(0);
 
   const goToChat = (conversationId: number) => {
     setOpenConversation(conversationId);
+    setOpenNonce((n) => n + 1);
     setTab("chat");
   };
+
+  const notify = useMessageNotifications(goToChat);
 
   const labels: Record<Tab, string> = { chat: "Chat", pipeline: "Pipeline", numbers: "Números", landings: "Landings", waha: "WAHA" };
 
@@ -51,24 +92,33 @@ export default function App() {
           </button>
         ))}
         <span className="spacer" />
-        <span className="who" title={user.email}>{user.name}</span>
         <button
-          className="rail-tab"
-          onClick={() => {
-            setToken(null);
-            setUser(null);
-          }}
+          className={notify.muted ? "rail-tab bell muted-bell" : "rail-tab bell"}
+          onClick={notify.toggleMuted}
+          aria-pressed={notify.muted}
+          aria-label={notify.muted ? "Activar sonido y notificaciones" : "Silenciar sonido y notificaciones"}
+          title={notify.muted ? "Silenciado: tocá para activar" : "Sonido y notificaciones activados"}
         >
+          <Icon name={notify.muted ? "bell-off" : "bell"} />
+          <span>{notify.muted ? "Silencio" : "Avisos"}</span>
+        </button>
+        <span className="who" title={user.email}>{user.name}</span>
+        <button className="rail-tab" onClick={onLogout}>
           <Icon name="logout" />
           <span>Salir</span>
         </button>
       </nav>
       <main>
-        {tab === "chat" && <Chat user={user} initialConversationId={openConversation} />}
-        {tab === "pipeline" && <Pipeline onOpenChat={goToChat} />}
-        {tab === "numbers" && <Numbers user={user} />}
-        {tab === "landings" && user.role === "admin" && <Landings />}
-        {tab === "waha" && user.role === "admin" && <Waha />}
+        {!notify.bannerClosed && !notify.muted && (
+          <NotifyBanner permission={notify.permission} onAsk={notify.askPermission} onClose={notify.closeBanner} />
+        )}
+        <div className="main-body">
+          {tab === "chat" && <Chat user={user} initialConversationId={openConversation} openNonce={openNonce} />}
+          {tab === "pipeline" && <Pipeline onOpenChat={goToChat} />}
+          {tab === "numbers" && <Numbers user={user} />}
+          {tab === "landings" && user.role === "admin" && <Landings />}
+          {tab === "waha" && user.role === "admin" && <Waha />}
+        </div>
       </main>
     </div>
   );

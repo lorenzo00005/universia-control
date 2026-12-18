@@ -1,9 +1,39 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useRealtime } from "../hooks/useRealtime";
 import type { Conversation, FxRate, Message, Stage, User, WaNumber } from "../types";
 import { Avatar, Icon, NumberTag } from "../components";
 import { contactName, formatTime } from "../util";
+import { setActiveConversation } from "../notifications";
+
+const MAX_COMPOSER_LINES = 6;
+
+/** En celular/tablet (pantalla táctil) Enter hace salto de línea y se envía con el botón. */
+function isTouchDevice() {
+  try {
+    return typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    return false;
+  }
+}
+
+/** La caja crece con el texto: arranca en 1 línea y hasta 6; después scroll interno. */
+function autosize(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  const css = getComputedStyle(el);
+  const line = parseFloat(css.lineHeight) || 21;
+  const extra = (parseFloat(css.paddingTop) || 0) + (parseFloat(css.paddingBottom) || 0)
+    + (parseFloat(css.borderTopWidth) || 0) + (parseFloat(css.borderBottomWidth) || 0);
+  const max = line * MAX_COMPOSER_LINES + extra;
+  el.style.height = "auto";
+  const wanted = el.scrollHeight + (parseFloat(css.borderTopWidth) || 0) + (parseFloat(css.borderBottomWidth) || 0);
+  if (wanted <= extra) {
+    el.style.height = ""; // sin medidas reales (tests): queda la altura de 1 línea del CSS
+    return;
+  }
+  el.style.height = `${Math.min(wanted, max)}px`;
+  el.style.overflowY = wanted > max ? "auto" : "hidden";
+}
 
 function Ticks({ ack }: { ack: number }) {
   if (ack < 1) return <span className="ticks">…</span>;
@@ -75,7 +105,7 @@ function MessageMedia({ message }: { message: Message }) {
   return <div ref={box} className="media">{content}</div>;
 }
 
-export default function Chat({ user, initialConversationId }: { user: User; initialConversationId: number | null }) {
+export default function Chat({ user, initialConversationId, openNonce = 0 }: { user: User; initialConversationId: number | null; openNonce?: number }) {
   const [numbers, setNumbers] = useState<WaNumber[]>([]);
   const [stages, setStages] = useState<Stage[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -88,10 +118,22 @@ export default function Chat({ user, initialConversationId }: { user: User; init
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const filterRef = useRef(numberFilter);
   filterRef.current = numberFilter;
+
+  // Una notificación del navegador pidió abrir una conversación con el chat ya abierto
+  useEffect(() => {
+    if (openNonce > 0 && initialConversationId !== null) setSelectedId(initialConversationId);
+  }, [openNonce, initialConversationId]);
+
+  // Las notificaciones no avisan de la conversación que estás mirando
+  useEffect(() => {
+    setActiveConversation(selectedId);
+    return () => setActiveConversation(null);
+  }, [selectedId]);
 
   useEffect(() => {
     api.numbers().then(setNumbers).catch(() => undefined);
@@ -149,20 +191,38 @@ export default function Chat({ user, initialConversationId }: { user: User; init
   const numberOf = (c: Conversation) => numbers.find((n) => n.id === c.number_id);
   const selectedNumber = selected ? numberOf(selected) : undefined;
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!selected || !text.trim()) return;
+  const hasSelection = selected !== null;
+  // Al cambiar de conversación el cursor queda en la caja de escribir
+  useEffect(() => {
+    if (hasSelection) composer.current?.focus();
+  }, [selectedId, hasSelection]);
+
+  useLayoutEffect(() => autosize(composer.current), [text, hasSelection]);
+
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const raw = text;
+    if (!selected || !raw.trim() || sending) return;
     setSending(true);
     setError("");
     try {
-      const message = await api.sendMessage(selected.id, text.trim());
+      // Los saltos de línea internos se mandan tal cual; solo se quitan espacios de los bordes
+      const message = await api.sendMessage(selected.id, raw.trim());
       setMessages((prev) => (prev.some((m) => m.id === message.id) ? prev : [...prev, message]));
-      setText("");
+      // Si se siguió escribiendo mientras se enviaba, se conserva lo nuevo
+      setText((current) => (current.startsWith(raw) ? current.slice(raw.length).replace(/^\n/, "") : current));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo enviar");
+      setError(err instanceof Error ? err.message : "No se pudo enviar"); // el texto no se borra
     } finally {
       setSending(false);
+      composer.current?.focus();
     }
+  };
+
+  const onComposerKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || isTouchDevice()) return;
+    e.preventDefault(); // en computadora Enter envía; Shift+Enter hace salto de línea
+    void send();
   };
 
   const [saleValue, setSaleValue] = useState("");
@@ -292,8 +352,25 @@ export default function Chat({ user, initialConversationId }: { user: User; init
               <div className="warn pad">Este número no está conectado ({selectedNumber.status}). No se puede responder hasta reconectarlo en “Números”.</div>
             )}
             <form className="composer" onSubmit={send}>
-              <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Escribí un mensaje…" disabled={sending} />
-              <button className="primary" disabled={sending || !text.trim()}>Enviar</button>
+              <textarea
+                ref={composer}
+                rows={1}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={onComposerKey}
+                placeholder="Escribí un mensaje…"
+                aria-label="Mensaje"
+              />
+              <button
+                type="submit"
+                className="primary"
+                disabled={sending || !text.trim()}
+                // El textarea no pierde el foco al tocar Enviar: en el celular el teclado no se cierra
+                onMouseDown={(e) => e.preventDefault()}
+                onPointerDown={(e) => e.preventDefault()}
+              >
+                Enviar
+              </button>
             </form>
           </>
         )}

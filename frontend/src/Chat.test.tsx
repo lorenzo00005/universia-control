@@ -103,4 +103,68 @@ describe("Chat", () => {
     await screen.findByText(/mirá/);
     routes["GET /conversations/1/messages"] = [inMsg];
   });
+
+  describe("caja de escribir", () => {
+    const admin = { id: 1, email: "a@a", name: "Admin", role: "admin" };
+    const posts = () => vi.mocked(fetch).mock.calls.filter(([p, init]) => p === "/conversations/1/messages" && init?.method === "POST");
+
+    async function openChat() {
+      render(<Chat user={admin} initialConversationId={1} />);
+      await screen.findByText("Hola", { selector: ".bubble" });
+      return screen.getByPlaceholderText("Escribí un mensaje…") as HTMLTextAreaElement;
+    }
+
+    it("es un textarea y queda con el foco al abrir la conversación", async () => {
+      const box = await openChat();
+      expect(box.tagName).toBe("TEXTAREA");
+      await waitFor(() => expect(document.activeElement).toBe(box));
+    });
+
+    it("en computadora Enter envía y el foco vuelve a la caja, vacía", async () => {
+      const box = await openChat();
+      fireEvent.change(box, { target: { value: "primera línea\nsegunda línea" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(JSON.parse(posts()[0][1]!.body as string)).toEqual({ text: "primera línea\nsegunda línea" });
+      await waitFor(() => expect(box.value).toBe(""));
+      expect(document.activeElement).toBe(box);
+    });
+
+    it("Shift+Enter no envía (deja hacer salto de línea)", async () => {
+      const box = await openChat();
+      fireEvent.change(box, { target: { value: "hola" } });
+      const notPrevented = fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+      expect(notPrevented).toBe(true);
+      expect(posts()).toHaveLength(0);
+    });
+
+    it("en celular Enter hace salto de línea y se envía con el botón sin perder el foco", async () => {
+      vi.stubGlobal("matchMedia", vi.fn((q: string) => ({ matches: q === "(pointer: coarse)", media: q, addEventListener() {}, removeEventListener() {} })));
+      const box = await openChat();
+      fireEvent.change(box, { target: { value: "hola" } });
+      expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(true);
+      expect(posts()).toHaveLength(0);
+
+      const button = screen.getByText("Enviar");
+      expect(fireEvent.mouseDown(button)).toBe(false); // preventDefault: el textarea no pierde el foco
+      expect(fireEvent.pointerDown(button)).toBe(false);
+      fireEvent.click(button);
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      await waitFor(() => expect(box.value).toBe(""));
+      expect(document.activeElement).toBe(box);
+      vi.unstubAllGlobals();
+    });
+
+    it("si el envío falla, el texto queda y el foco sigue en la caja", async () => {
+      const saved = routes["POST /conversations/1/messages"];
+      delete routes["POST /conversations/1/messages"];
+      const box = await openChat();
+      fireEvent.change(box, { target: { value: "no sale" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await screen.findByText(/sin mock/);
+      expect(box.value).toBe("no sale");
+      expect(document.activeElement).toBe(box);
+      routes["POST /conversations/1/messages"] = saved;
+    });
+  });
 });
