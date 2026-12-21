@@ -35,7 +35,36 @@ Each number has its own color, repeated on the avatar, the label and the pipelin
   </tr>
 </table>
 
-> Screenshots use sample data.
+### Landing builder
+
+Every ad gets its own page, built from the **Landings** tab: no separate hosting, no extra tool.
+
+<p align="center">
+  <img src="docs/screenshots/landings.png" alt="Landings list with one link per landing" width="100%">
+</p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/landing-diseno.png" alt="Landing editor: design tab with live preview"><br><sub>Design tab with live phone preview</sub></td>
+    <td width="50%"><img src="docs/screenshots/landing-general.png" alt="Landing editor: general tab"><br><sub>General: own link, WhatsApp message, which numbers receive the clicks</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/landing-pixel.png" alt="Landing editor: Meta Pixel tab"><br><sub>Meta Pixel and Conversions API token per landing</sub></td>
+    <td width="50%"><img src="docs/screenshots/landing-metricas.png" alt="Landing editor: metrics tab"><br><sub>Metrics: visits, clicks, chats and sales per landing</sub></td>
+  </tr>
+</table>
+
+What the customer sees (three sample landings made with the editor):
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/cliente-sonrisa.png" alt="Sample landing: dental clinic" width="100%"></td>
+    <td align="center"><img src="docs/screenshots/cliente-idiomas.png" alt="Sample landing: language academy" width="100%"></td>
+    <td align="center"><img src="docs/screenshots/cliente-horizonte.png" alt="Sample landing: real estate" width="100%"></td>
+  </tr>
+</table>
+
+> Screenshots use sample data (fictional businesses, phone numbers and Pixel IDs).
 
 ## What is it?
 
