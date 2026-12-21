@@ -1,3 +1,11 @@
+import type { NumberKind } from "./types";
+
+/** Tipos de número, en el orden en que se muestran. */
+export const NUMBER_KINDS: { kind: NumberKind; title: string; short: string }[] = [
+  { kind: "publicidad", title: "Números de publicidad", short: "Publicidad" },
+  { kind: "principal", title: "Principales de venta", short: "Principales" },
+];
+
 export function formatTime(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);

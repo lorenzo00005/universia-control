@@ -357,7 +357,7 @@ Interactive documentation at `http://localhost:8000/docs` (local only; it is not
 | `GET /l/{route}` · `POST /l/{route}/visit` · `POST /l/{route}/go` (public) | Landing page, visit registration and WhatsApp link |
 | `GET/POST /landings` · `PATCH /landings/{id}` · `PUT /landings/{id}/design` · `PATCH /landings/{id}/meta` · `POST /landings/{id}/images` · `GET /landings/{id}/stats` (admin) | Landing builder |
 | `POST /track/click` (public) · `POST /conversations/{id}/sale` · `GET /conversions` · `POST /conversions/{id}/retry` | Click tracking and sending sales to Meta |
-| `GET/POST /numbers` · `POST /numbers/sync` · `GET /numbers/{id}/qr` · `/status` · `POST /numbers/{id}/restart` · `DELETE /numbers/{id}` | WhatsApp numbers |
+| `GET/POST /numbers` · `POST /numbers/sync` · `GET /numbers/{id}/qr` · `/status` · `POST /numbers/{id}/restart` · `PATCH/DELETE /numbers/{id}` | WhatsApp numbers |
 | `GET /conversations` · `GET/POST /conversations/{id}/messages` · `PATCH /conversations/{id}` · `POST /conversations/{id}/read` | Inbox |
 | `GET/POST /stages` | Pipeline stages |
 | `GET /users` | Operators |

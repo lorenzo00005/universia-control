@@ -1,9 +1,9 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { useRealtime } from "../hooks/useRealtime";
-import type { User, WaNumber } from "../types";
+import type { NumberKind, User, WaNumber } from "../types";
 import { Avatar } from "../components";
-import { STATUS_LABEL, numberHue } from "../util";
+import { NUMBER_KINDS, STATUS_LABEL, numberHue } from "../util";
 
 function QrModal({ number, onClose }: { number: WaNumber; onClose: () => void }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -129,28 +129,49 @@ export default function Numbers({ user }: { user: User }) {
         </button>
       )}
 
-      <div className="grid">
-        {visible.length === 0 && <div className="empty"><strong>Todavía no hay números</strong><span>Creá la primera instancia y escaneá el QR desde WhatsApp.</span></div>}
-        {visible.map((n) => (
-          <div key={n.id} className="card number" style={{ ["--hue" as string]: numberHue(n.id) }}>
-            <div className="row">
-              <span className="number-title"><Avatar name={n.label} numberId={n.id} size={36} /><strong>{n.label}</strong></span>
-              <span className={`status s-${n.status}`}>{STATUS_LABEL[n.status] ?? n.status}</span>
+      {visible.length === 0 && <div className="empty"><strong>Todavía no hay números</strong><span>Creá la primera instancia y escaneá el QR desde WhatsApp.</span></div>}
+      {visible.length > 0 && NUMBER_KINDS.map(({ kind, title }) => {
+        const group = visible.filter((n) => n.kind === kind);
+        return (
+          <section key={kind} className="number-section" aria-label={title}>
+            <h3>{title} <span className="muted">({group.length})</span></h3>
+            {group.length === 0 && <p className="muted small">No hay números en esta sección.</p>}
+            <div className="grid">
+              {group.map((n) => (
+                <div key={n.id} className="card number" style={{ ["--hue" as string]: numberHue(n.id) }}>
+                  <div className="row">
+                    <span className="number-title"><Avatar name={n.label} numberId={n.id} size={36} /><strong>{n.label}</strong></span>
+                    <span className={`status s-${n.status}`}>{STATUS_LABEL[n.status] ?? n.status}</span>
+                  </div>
+                  <span className="muted small">{n.session_name}{n.phone ? ` · +${n.phone}` : ""}</span>
+                  {isAdmin && (
+                    <label className="kind-select small">
+                      Tipo
+                      <select
+                        value={n.kind}
+                        aria-label={`Tipo de ${n.label}`}
+                        onChange={(e) => act(() => api.updateNumber(n.id, { kind: e.target.value as NumberKind }))}
+                      >
+                        {NUMBER_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.title}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <div className="actions">
+                    {n.status !== "WORKING" && <button className="primary" onClick={() => setQrFor(n.id)}>Ver QR</button>}
+                    <button className="ghost" onClick={() => act(() => api.numberStatus(n.id))}>Actualizar estado</button>
+                    <button className="ghost" onClick={() => act(() => api.restartNumber(n.id))}>Reiniciar</button>
+                    {isAdmin && (
+                      <button className="danger" onClick={() => confirm(`¿Eliminar "${n.label}"?`) && act(() => api.deleteNumber(n.id))}>
+                        Eliminar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
-            <span className="muted small">{n.session_name}{n.phone ? ` · +${n.phone}` : ""}</span>
-            <div className="actions">
-              {n.status !== "WORKING" && <button className="primary" onClick={() => setQrFor(n.id)}>Ver QR</button>}
-              <button className="ghost" onClick={() => act(() => api.numberStatus(n.id))}>Actualizar estado</button>
-              <button className="ghost" onClick={() => act(() => api.restartNumber(n.id))}>Reiniciar</button>
-              {isAdmin && (
-                <button className="danger" onClick={() => confirm(`¿Eliminar "${n.label}"?`) && act(() => api.deleteNumber(n.id))}>
-                  Eliminar
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
+          </section>
+        );
+      })}
       {qrNumber && <QrModal number={qrNumber} onClose={() => setQrFor(null)} />}
     </div>
   );

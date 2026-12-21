@@ -100,6 +100,9 @@ main { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minm
 .sale-note { margin: 0; color: var(--won); font-weight: 550; }
 .fx-preview { margin: -2px 0 0; color: var(--signal-ink); font-variant-numeric: tabular-nums; }
 .filters { padding: 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); }
+.segmented { display: flex; background: var(--well); border-radius: 11px; padding: 3px; gap: 2px; }
+.segmented button { flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 9px; padding: 6px 8px; font-size: 13px; }
+.segmented button.on { background: var(--surface); box-shadow: 0 1px 3px rgba(28,30,59,.12); font-weight: 600; }
 .check { display: flex !important; gap: 8px; align-items: center; font-size: 13.5px; margin: 0 !important; color: var(--ink) !important; font-weight: 450 !important; }
 .check input { width: 16px; height: 16px; accent-color: var(--signal); }
 .items { overflow: auto; flex: 1; padding: 6px; min-width: 0; }
@@ -144,6 +147,9 @@ main { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minm
 .page-title { font-size: 24px; margin-bottom: 16px; }
 .inline { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; margin-bottom: 12px; align-items: center; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; margin-top: 18px; }
+.number-section { margin-top: 26px; }
+.number-section .grid { margin-top: 10px; }
+.kind-select { display: grid; gap: 4px; color: var(--muted); }
 .number { display: grid; gap: 10px; border-top: 4px solid hsl(var(--hue) 65% 55%); }
 .number-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }

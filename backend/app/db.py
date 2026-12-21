@@ -32,6 +32,7 @@ def get_db() -> Iterator[Session]:
 
 # Columnas agregadas después de que existieran bases en uso (create_all no altera tablas existentes).
 EXTRA_COLUMNS: list[tuple[str, str, str]] = [
+    ("whatsapp_numbers", "kind", "VARCHAR(20) NOT NULL DEFAULT 'principal'"),
     ("conversion_events", "original_value", "DOUBLE PRECISION"),
     ("conversion_events", "original_currency", "VARCHAR(3)"),
     ("conversion_events", "fx_rate", "DOUBLE PRECISION"),

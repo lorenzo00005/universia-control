@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +20,9 @@ class UserOut(ORM):
     role: str
 
 
+NumberKind = Literal["publicidad", "principal"]
+
+
 class NumberCreate(BaseModel):
     session_name: str = Field(pattern=r"^[a-z0-9_-]{2,40}$")
     label: str = Field(min_length=1, max_length=120)
@@ -30,8 +34,13 @@ class NumberOut(ORM):
     label: str
     phone: str | None
     provider: str
+    kind: NumberKind
     status: str
     status_changed_at: datetime
+
+
+class NumberUpdate(BaseModel):
+    kind: NumberKind | None = None
 
 
 class StageCreate(BaseModel):

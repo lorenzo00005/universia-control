@@ -1,9 +1,9 @@
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useRealtime } from "../hooks/useRealtime";
-import type { Conversation, FxRate, Message, Stage, User, WaNumber } from "../types";
+import type { Conversation, FxRate, Message, NumberKind, Stage, User, WaNumber } from "../types";
 import { Avatar, Icon, NumberTag } from "../components";
-import { contactName, formatTime } from "../util";
+import { NUMBER_KINDS, contactName, formatTime } from "../util";
 import { setActiveConversation } from "../notifications";
 
 const MAX_COMPOSER_LINES = 6;
@@ -111,6 +111,7 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
   const [users, setUsers] = useState<User[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [numberFilter, setNumberFilter] = useState<number | "">("");
+  const [kindFilter, setKindFilter] = useState<NumberKind | "">("");
   const [onlyMine, setOnlyMine] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(initialConversationId);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -123,6 +124,10 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
   selectedRef.current = selectedId;
   const filterRef = useRef(numberFilter);
   filterRef.current = numberFilter;
+  const kindRef = useRef(kindFilter);
+  kindRef.current = kindFilter;
+  const numbersRef = useRef(numbers);
+  numbersRef.current = numbers;
 
   // Una notificación del navegador pidió abrir una conversación con el chat ya abierto
   useEffect(() => {
@@ -143,10 +148,10 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
 
   const loadConversations = useCallback(() => {
     api
-      .conversations({ number_id: numberFilter === "" ? undefined : numberFilter, assigned_to: onlyMine ? user.id : undefined })
+      .conversations({ number_id: numberFilter === "" ? undefined : numberFilter, number_kind: kindFilter || undefined, assigned_to: onlyMine ? user.id : undefined })
       .then(setConversations)
       .catch((e) => setError(e.message));
-  }, [numberFilter, onlyMine, user.id]);
+  }, [numberFilter, kindFilter, onlyMine, user.id]);
 
   useEffect(loadConversations, [loadConversations]);
 
@@ -169,7 +174,9 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
     if (event.type === "message") {
       const conv = event.conversation;
       const filter = filterRef.current;
-      if (filter === "" || conv.number_id === filter) {
+      const kind = kindRef.current;
+      const kindOk = kind === "" || numbersRef.current.find((n) => n.id === conv.number_id)?.kind === kind;
+      if (kindOk && (filter === "" || conv.number_id === filter)) {
         const isOpen = selectedRef.current === conv.id;
         const updated = isOpen ? { ...conv, unread_count: 0 } : conv;
         setConversations((prev) => [updated, ...prev.filter((c) => c.id !== conv.id)]);
@@ -282,9 +289,25 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
     <div className={selected ? "chat has-selection" : "chat"}>
       <aside className="list">
         <div className="filters">
+          <div className="segmented" role="group" aria-label="Tipo de número">
+            {[{ kind: "" as const, short: "Todos" }, ...NUMBER_KINDS].map((k) => (
+              <button
+                key={k.kind}
+                type="button"
+                className={kindFilter === k.kind ? "on" : ""}
+                aria-pressed={kindFilter === k.kind}
+                onClick={() => {
+                  setKindFilter(k.kind);
+                  setNumberFilter("");
+                }}
+              >
+                {k.short}
+              </button>
+            ))}
+          </div>
           <select value={numberFilter} onChange={(e) => setNumberFilter(e.target.value === "" ? "" : Number(e.target.value))}>
             <option value="">Todos los números</option>
-            {numbers.filter((n) => n.status !== "DELETED").map((n) => (
+            {numbers.filter((n) => n.status !== "DELETED" && (kindFilter === "" || n.kind === kindFilter)).map((n) => (
               <option key={n.id} value={n.id}>{n.label}</option>
             ))}
           </select>

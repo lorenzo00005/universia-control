@@ -64,6 +64,8 @@ export const api = {
   createNumber: (session_name: string, label: string) =>
     request<WaNumber>("/numbers", { method: "POST", ...json({ session_name, label }) }),
   numberStatus: (id: number) => request<WaNumber>(`/numbers/${id}/status`),
+  updateNumber: (id: number, changes: Partial<Pick<WaNumber, "kind">>) =>
+    request<WaNumber>(`/numbers/${id}`, { method: "PATCH", ...json(changes) }),
   restartNumber: (id: number) => request<void>(`/numbers/${id}/restart`, { method: "POST" }),
   deleteNumber: (id: number) => request<void>(`/numbers/${id}`, { method: "DELETE" }),
   async qr(id: number): Promise<string> {

@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import Conversation, Message, PipelineStage, User, utcnow
-from app.schemas import ConversationOut, ConversationUpdate, MessageOut, SendMessageIn
+from app.models import Conversation, Message, PipelineStage, User, WhatsAppNumber, utcnow
+from app.schemas import ConversationOut, ConversationUpdate, MessageOut, NumberKind, SendMessageIn
 from app.services import media_store
 from app.services.hub import hub
 from app.services.ingest import message_event, record_message
@@ -28,6 +28,7 @@ def list_conversations(
     stage_id: int | None = None,
     assigned_to: int | None = None,
     status_filter: str | None = None,
+    number_kind: NumberKind | None = None,
     limit: int = 100,
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -42,6 +43,10 @@ def list_conversations(
         query = query.where(Conversation.assigned_to == assigned_to)
     if status_filter:
         query = query.where(Conversation.status == status_filter)
+    if number_kind is not None:
+        query = query.where(
+            Conversation.number_id.in_(select(WhatsAppNumber.id).where(WhatsAppNumber.kind == number_kind))
+        )
     return db.scalars(query.limit(min(limit, 200)).offset(offset)).unique().all()
 
 
