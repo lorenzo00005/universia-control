@@ -103,6 +103,15 @@ main { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minm
 .segmented { display: flex; background: var(--well); border-radius: 11px; padding: 3px; gap: 2px; }
 .segmented button { flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 9px; padding: 6px 8px; font-size: 13px; }
 .segmented button.on { background: var(--surface); box-shadow: 0 1px 3px rgba(28,30,59,.12); font-weight: 600; }
+.attention-filter { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 7px 10px; font-size: 13.5px; }
+.attention-filter.on { background: var(--warn-tint); border-color: var(--warn); color: var(--warn); font-weight: 600; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.tag { flex: none; font-size: 12px; font-weight: 600; border-radius: 99px; padding: 2px 9px; }
+.tag.receipt { background: var(--won-tint); color: #08744f; }
+.tag.human { background: var(--lost-tint); color: #a1263c; }
+.tag.bot { background: var(--signal-tint); color: var(--signal-ink); }
+.alias { color: var(--ink); overflow-wrap: anywhere; }
+.attention-box { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--warn-tint); color: var(--warn); display: grid; gap: 8px; }
 .check { display: flex !important; gap: 8px; align-items: center; font-size: 13.5px; margin: 0 !important; color: var(--ink) !important; font-weight: 450 !important; }
 .check input { width: 16px; height: 16px; accent-color: var(--signal); }
 .items { overflow: auto; flex: 1; padding: 6px; min-width: 0; }
@@ -147,6 +156,15 @@ main { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minm
 .page-title { font-size: 24px; margin-bottom: 16px; }
 .inline { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; margin-bottom: 12px; align-items: center; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; margin-top: 18px; }
+.bot-page { display: grid; gap: 16px; }
+.bot-page h3 { margin-bottom: 4px; }
+.bot-page .card { display: grid; gap: 12px; min-width: 0; }
+.bot-page .check input { width: 18px; height: 18px; flex: none; }
+.bot-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.bot-table th { text-align: left; color: var(--muted); font-size: 12.5px; font-weight: 550; padding: 4px 8px 4px 0; }
+.bot-table td { padding: 5px 8px 5px 0; }
+.bot-table tr.now td:first-child { font-weight: 650; color: var(--signal-ink); }
+.bot-scroll { overflow-x: auto; }
 .number-section { margin-top: 26px; }
 .number-section .grid { margin-top: 10px; }
 .kind-select { display: grid; gap: 4px; color: var(--muted); }

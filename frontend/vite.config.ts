@@ -17,6 +17,7 @@ export default defineConfig({
       "/track": backend,
       "/system": backend,
       "/landings": backend,
+      "/bot": backend,
       "/uploads": backend,
       "^/l/": backend,
       "/ws": { target: backend, ws: true },

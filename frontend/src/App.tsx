@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, getToken, setToken } from "./api";
+import Bot from "./pages/Bot";
 import Chat from "./pages/Chat";
 import Login from "./pages/Login";
 import Numbers from "./pages/Numbers";
@@ -11,7 +12,9 @@ import { useMessageNotifications } from "./hooks/useMessageNotifications";
 import type { PermissionState } from "./notifications";
 import type { User } from "./types";
 
-type Tab = "chat" | "pipeline" | "numbers" | "landings" | "waha";
+type Tab = "chat" | "pipeline" | "numbers" | "bot" | "landings" | "waha";
+
+const ADMIN_TABS: Tab[] = ["bot", "landings", "waha"];
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -77,7 +80,7 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   const notify = useMessageNotifications(goToChat);
 
-  const labels: Record<Tab, string> = { chat: "Chat", pipeline: "Pipeline", numbers: "Números", landings: "Landings", waha: "WAHA" };
+  const labels: Record<Tab, string> = { chat: "Chat", pipeline: "Pipeline", numbers: "Números", bot: "Bot", landings: "Landings", waha: "WAHA" };
 
   return (
     <div className="app">
@@ -85,7 +88,7 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
         <span className="brand" title="Universia Control">
           <OrbitMark size={30} />
         </span>
-        {(["chat", "pipeline", "numbers", "landings", "waha"] as Tab[]).filter((t) => (t !== "waha" && t !== "landings") || user.role === "admin").map((t) => (
+        {(["chat", "pipeline", "numbers", "bot", "landings", "waha"] as Tab[]).filter((t) => !ADMIN_TABS.includes(t) || user.role === "admin").map((t) => (
           <button key={t} className={tab === t ? "rail-tab active" : "rail-tab"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>
             <Icon name={t} />
             <span>{labels[t]}</span>
@@ -116,6 +119,7 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
           {tab === "chat" && <Chat user={user} initialConversationId={openConversation} openNonce={openNonce} />}
           {tab === "pipeline" && <Pipeline onOpenChat={goToChat} />}
           {tab === "numbers" && <Numbers user={user} />}
+          {tab === "bot" && user.role === "admin" && <Bot onOpenChat={goToChat} />}
           {tab === "landings" && user.role === "admin" && <Landings />}
           {tab === "waha" && user.role === "admin" && <Waha />}
         </div>

@@ -9,6 +9,7 @@ from app.db import get_db
 from app.deps import get_current_user
 from app.models import ClickTrack, Conversation, ConversionEvent, PipelineStage, User, utcnow
 from app.schemas import ClickIn, ClickOut, ConversationOut, ConversionEventOut, SaleIn
+from app.services import bot
 from app.services.attribution import build_fbc, new_code
 from app.services.hub import hub
 from app.services.fx import FxUnavailable, convert_sale
@@ -89,6 +90,7 @@ def mark_sale(
     )
     fx_error = _apply_conversion(event, data.value, data.currency)
     db.add(event)
+    bot.on_sale(db, conversation)
     db.commit()
     if fx_error is None:
         background.add_task(send_event, event.id)

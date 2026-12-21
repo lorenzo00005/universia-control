@@ -6,6 +6,8 @@ import { Avatar, Icon, NumberTag } from "../components";
 import { NUMBER_KINDS, contactName, formatTime } from "../util";
 import { setActiveConversation } from "../notifications";
 
+const needsAttention = (c: Conversation) => c.needs_human || c.receipt_pending;
+
 const MAX_COMPOSER_LINES = 6;
 
 /** En celular/tablet (pantalla táctil) Enter hace salto de línea y se envía con el botón. */
@@ -112,6 +114,8 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [numberFilter, setNumberFilter] = useState<number | "">("");
   const [kindFilter, setKindFilter] = useState<NumberKind | "">("");
+  const [onlyAttention, setOnlyAttention] = useState(false);
+  const [attentionIds, setAttentionIds] = useState<ReadonlySet<number>>(new Set());
   const [onlyMine, setOnlyMine] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(initialConversationId);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -148,12 +152,34 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
 
   const loadConversations = useCallback(() => {
     api
-      .conversations({ number_id: numberFilter === "" ? undefined : numberFilter, number_kind: kindFilter || undefined, assigned_to: onlyMine ? user.id : undefined })
+      .conversations({ number_id: numberFilter === "" ? undefined : numberFilter, number_kind: kindFilter || undefined, needs_attention: onlyAttention || undefined, assigned_to: onlyMine ? user.id : undefined })
       .then(setConversations)
       .catch((e) => setError(e.message));
-  }, [numberFilter, kindFilter, onlyMine, user.id]);
+  }, [numberFilter, kindFilter, onlyAttention, onlyMine, user.id]);
 
   useEffect(loadConversations, [loadConversations]);
+
+  // Contador de "Necesitan atención": todas las conversaciones, sin importar los filtros
+  useEffect(() => {
+    api.conversations({ needs_attention: true, limit: 200 })
+      .then((rows) => setAttentionIds(new Set(rows.filter(needsAttention).map((c) => c.id))))
+      .catch(() => undefined);
+  }, []);
+  const trackAttention = useCallback((c: Conversation) => {
+    setAttentionIds((prev) => {
+      if (prev.has(c.id) === needsAttention(c)) return prev;
+      const next = new Set(prev);
+      if (needsAttention(c)) next.add(c.id);
+      else next.delete(c.id);
+      return next;
+    });
+  }, []);
+
+  /** Reemplaza una conversación de la lista con lo que devolvió el servidor. */
+  const applyConversation = useCallback((c: Conversation) => {
+    setConversations((prev) => prev.map((x) => (x.id === c.id ? c : x)));
+    trackAttention(c);
+  }, [trackAttention]);
 
   useEffect(() => {
     if (selectedId === null) {
@@ -171,7 +197,19 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
   }, [messages]);
 
   useRealtime((event) => {
-    if (event.type === "message") {
+    if (event.type === "message" || event.type === "attention") trackAttention(event.conversation);
+    if (event.type === "attention") {
+      const conv = event.conversation;
+      const kind = kindRef.current;
+      const filter = filterRef.current;
+      const visible = (kind === "" || numbersRef.current.find((n) => n.id === conv.number_id)?.kind === kind)
+        && (filter === "" || conv.number_id === filter);
+      setConversations((prev) => {
+        const known = prev.some((c) => c.id === conv.id);
+        if (known) return prev.map((c) => (c.id === conv.id ? { ...conv, unread_count: c.unread_count } : c));
+        return visible ? [conv, ...prev] : prev;
+      });
+    } else if (event.type === "message") {
       const conv = event.conversation;
       const filter = filterRef.current;
       const kind = kindRef.current;
@@ -186,7 +224,7 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
         if (event.message.direction === "in") api.markRead(conv.id).catch(() => undefined);
       }
     } else if (event.type === "conversation") {
-      setConversations((prev) => prev.map((c) => (c.id === event.conversation.id ? event.conversation : c)));
+      applyConversation(event.conversation);
     } else if (event.type === "session") {
       setNumbers((prev) => prev.map((n) => (n.id === event.number_id ? { ...n, status: event.status } : n)));
     } else if (event.type === "ack") {
@@ -194,6 +232,8 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
     }
   });
 
+  // Con el filtro puesto se sigue viendo la conversación abierta aunque ya se haya resuelto
+  const shown = onlyAttention ? conversations.filter((c) => needsAttention(c) || c.id === selectedId) : conversations;
   const selected = conversations.find((c) => c.id === selectedId) ?? null;
   const numberOf = (c: Conversation) => numbers.find((n) => n.id === c.number_id);
   const selectedNumber = selected ? numberOf(selected) : undefined;
@@ -270,7 +310,7 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
     api
       .markSale(selected.id, value)
       .then((c) => {
-        setConversations((prev) => prev.map((x) => (x.id === c.id ? c : x)));
+        applyConversation(c);
         setSaleValue("");
         setSaleNote("Venta registrada y enviada a Meta.");
       })
@@ -281,8 +321,12 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
     if (!selected) return;
     api
       .updateConversation(selected.id, changes)
-      .then((c) => setConversations((prev) => prev.map((x) => (x.id === c.id ? c : x))))
+      .then(applyConversation)
       .catch((err) => setError(err.message));
+  };
+
+  const botAction = (action: (id: number) => Promise<Conversation>) => {
+    if (selected) action(selected.id).then(applyConversation).catch((err) => setError(err.message));
   };
 
   return (
@@ -311,18 +355,27 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
               <option key={n.id} value={n.id}>{n.label}</option>
             ))}
           </select>
+          <button
+            type="button"
+            className={onlyAttention ? "attention-filter on" : "attention-filter"}
+            aria-pressed={onlyAttention}
+            onClick={() => setOnlyAttention((v) => !v)}
+          >
+            Necesitan atención {attentionIds.size > 0 && <span className="badge">{attentionIds.size}</span>}
+          </button>
           <label className="check">
             <input type="checkbox" checked={onlyMine} onChange={(e) => setOnlyMine(e.target.checked)} /> Solo mías
           </label>
         </div>
         <div className="items">
-          {conversations.length === 0 && (
+          {shown.length === 0 && onlyAttention && <div className="empty"><strong>Nada pendiente</strong><span>Ninguna conversación necesita atención.</span></div>}
+          {shown.length === 0 && !onlyAttention && (
             <div className="empty">
               <strong>Todavía no hay conversaciones</strong>
               <span>Cuando alguien escriba a uno de tus números conectados, el chat aparece acá.</span>
             </div>
           )}
-          {conversations.map((c) => (
+          {shown.map((c) => (
             <button key={c.id} className={c.id === selectedId ? "item active" : "item"} onClick={() => setSelectedId(c.id)}>
               <Avatar name={contactName(c.contact)} numberId={c.number_id} />
               <div className="item-body">
@@ -334,7 +387,11 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
                   <span className="preview">{c.last_message_preview}</span>
                   {c.unread_count > 0 && <span className="badge">{c.unread_count}</span>}
                 </div>
-                <NumberTag id={c.number_id} label={numberOf(c)?.label ?? "—"} />
+                <div className="tags">
+                  <NumberTag id={c.number_id} label={numberOf(c)?.label ?? "—"} />
+                  {c.receipt_pending && <span className="tag receipt">Comprobante</span>}
+                  {c.needs_human && <span className="tag human">Necesita humano</span>}
+                </div>
               </div>
             </button>
           ))}
@@ -355,7 +412,15 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
               <div className="head-text">
                 <strong>{contactName(selected.contact)}</strong>
                 <span className="muted small">{selected.contact.phone ? `+${selected.contact.phone}` : selected.contact.chat_id}</span>
+                {selected.alias_sent && (
+                  <span className="muted small">
+                    Alias entregado: <strong className="alias">{selected.alias_sent}</strong> · turno {selected.alias_shift} · {formatTime(selected.alias_sent_at)}
+                  </span>
+                )}
               </div>
+              {selectedNumber?.bot_enabled && (selected.bot_active
+                ? <span className="tag bot">Bot activo</span>
+                : <button type="button" className="ghost small" onClick={() => botAction(api.reactivateBot)}>Reactivar bot</button>)}
               <NumberTag id={selected.number_id} label={selectedNumber?.label ?? "—"} />
             </div>
             <div className="messages">
@@ -364,7 +429,7 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
                   {m.has_media && <MessageMedia message={m} />}
                   {m.body}
                   <span className="meta">
-                    {formatTime(m.created_at)} {m.direction === "out" && <Ticks ack={m.ack} />}
+                    {m.is_bot && "Bot · "}{formatTime(m.created_at)} {m.direction === "out" && <Ticks ack={m.ack} />}
                   </span>
                 </div>
               ))}
@@ -407,6 +472,13 @@ export default function Chat({ user, initialConversationId, openNonce = 0 }: { u
               <h3>{contactName(selected.contact)}</h3>
               <NumberTag id={selected.number_id} label={selectedNumber?.label ?? "—"} />
             </div>
+            {needsAttention(selected) && (
+              <div className="attention-box">
+                <strong>{selected.receipt_pending ? "Mandó un comprobante" : "Necesita una persona"}</strong>
+                <span className="small">{selected.receipt_pending ? "Revisalo y marcá la venta. El bot nunca confirma pagos." : "El bot no pudo seguir esta conversación."}</span>
+                <button className="ghost" onClick={() => botAction(api.markAttended)}>Marcar como atendido</button>
+              </div>
+            )}
             <label>Etapa</label>
             <select value={selected.stage_id ?? ""} onChange={(e) => change({ stage_id: e.target.value === "" ? null : Number(e.target.value) })}>
               <option value="">Sin etapa</option>

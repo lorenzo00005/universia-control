@@ -30,6 +30,7 @@ class WhatsAppNumber(Base):
     phone: Mapped[str | None] = mapped_column(String(40), default=None)
     provider: Mapped[str] = mapped_column(String(20), default="waha")  # waha | cloud_api (futuro)
     kind: Mapped[str] = mapped_column(String(20), default="principal")  # publicidad | principal
+    bot_enabled: Mapped[bool] = mapped_column(default=False)
     status: Mapped[str] = mapped_column(String(30), default="STOPPED")
     status_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -84,6 +85,14 @@ class Conversation(Base):
     first_response_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     ctwa_clid: Mapped[str | None] = mapped_column(String(300), default=None)
     campaign: Mapped[str | None] = mapped_column(String(160), default=None)
+    # Bot de atención. Las conversaciones que ya existían al agregarlo quedan con bot_active apagado.
+    bot_active: Mapped[bool] = mapped_column(default=True)
+    bot_misses: Mapped[int] = mapped_column(default=0)  # mensajes seguidos que no entendió
+    needs_human: Mapped[bool] = mapped_column(default=False)
+    receipt_pending: Mapped[bool] = mapped_column(default=False)  # mandó un comprobante sin revisar
+    alias_sent: Mapped[str | None] = mapped_column(String(120), default=None)
+    alias_shift: Mapped[str | None] = mapped_column(String(40), default=None)
+    alias_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     contact: Mapped[Contact] = relationship(lazy="joined")
@@ -104,9 +113,54 @@ class Message(Base):
     media_file: Mapped[str | None] = mapped_column(String(200), default=None)
     ack: Mapped[int] = mapped_column(default=0)
     sent_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    is_bot: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
     conversation: Mapped[Conversation] = relationship()
+
+
+class BotSettings(Base):
+    """Configuración general del bot (una sola fila, id=1)."""
+
+    __tablename__ = "bot_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    send_done: Mapped[bool] = mapped_column(default=True)  # avisar "listo" al marcar la venta
+
+
+class BotShift(Base):
+    """Alias que se entrega en cada turno. Si inicio > fin, el turno cruza la medianoche."""
+
+    __tablename__ = "bot_shifts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(40))
+    start: Mapped[str] = mapped_column(String(5))  # HH:MM
+    end: Mapped[str] = mapped_column(String(5))  # HH:MM, no incluida
+    alias: Mapped[str] = mapped_column(String(120), default="")
+
+
+class BotOutbox(Base):
+    """Cola de mensajes del bot. Vive en la base para no perderse al reiniciar."""
+
+    __tablename__ = "bot_outbox"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # saludo | alias | revisar | no_entendi | listo
+    variant: Mapped[int] = mapped_column(default=0)
+    body: Mapped[str | None] = mapped_column(Text, default=None)  # se completa al salir
+    alias: Mapped[str | None] = mapped_column(String(120), default=None)
+    shift: Mapped[str | None] = mapped_column(String(40), default=None)
+    # pending -> typing -> sending -> sent | cancelled | failed
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)
+    not_before: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    after_message_id: Mapped[int] = mapped_column(default=0)  # último mensaje del chat al encolar
+    error: Mapped[str | None] = mapped_column(String(300), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class ClickTrack(Base):

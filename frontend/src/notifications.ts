@@ -1,4 +1,4 @@
-import type { Message, RealtimeEvent } from "./types";
+import type { Conversation, Message, RealtimeEvent } from "./types";
 import { contactName } from "./util";
 
 /**
@@ -234,6 +234,7 @@ export class MessageNotifier {
   }
 
   handle(event: RealtimeEvent): Outcome {
+    if (event.type === "attention") return this.attention(event.conversation, event.reason);
     if (event.type !== "message") return "ignored";
     const { message, conversation } = event;
     if (this.seen.has(message.id)) return "ignored";
@@ -261,6 +262,27 @@ export class MessageNotifier {
       this.deps.notify({
         title: contactName(conversation.contact),
         body: notificationBody(message),
+        tag: `conversacion-${conversation.id}`,
+        onClick: () => this.deps.openConversation(conversation.id),
+      });
+    }
+    return "alerted";
+  }
+
+  /** El bot pide una persona: avisa aunque la conversación esté abierta. */
+  private attention(conversation: Conversation, reason: "receipt" | "human"): Outcome {
+    const now = this.deps.now();
+    if (now < this.quietUntil) return "ignored";
+    if (this.deps.isMuted()) return "silent";
+    if (now - this.lastSound >= SOUND_GAP_MS) {
+      this.lastSound = now;
+      this.deps.playSound();
+    }
+    if (this.inBackground()) {
+      const name = contactName(conversation.contact);
+      this.deps.notify({
+        title: reason === "receipt" ? `Comprobante de ${name}` : `${name} necesita atención`,
+        body: reason === "receipt" ? "Revisá el pago y marcá la venta." : "El bot dejó de responder en este chat.",
         tag: `conversacion-${conversation.id}`,
         onClick: () => this.deps.openConversation(conversation.id),
       });

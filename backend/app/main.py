@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,9 +8,10 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db import Base, SessionLocal, add_missing_columns, engine
-from app.models import PipelineStage, User
+from app.models import BotSettings, BotShift, PipelineStage, User
 from app.routers import (
     auth_routes,
+    bot_routes,
     conversation_routes,
     fx_routes,
     landing_routes,
@@ -23,6 +25,8 @@ from app.routers import (
     ws_routes,
 )
 from app.security import hash_password
+from app.services.bot_shifts import DEFAULT_SHIFTS
+from app.services.bot_worker import BotWorker
 from app.services.landing_files import upload_dir
 
 DEFAULT_STAGES = [
@@ -41,6 +45,11 @@ def seed() -> None:
         if db.scalar(select(PipelineStage.id).limit(1)) is None:
             for position, (name, won, lost) in enumerate(DEFAULT_STAGES):
                 db.add(PipelineStage(name=name, position=position, is_won=won, is_lost=lost))
+        if db.get(BotSettings, 1) is None:
+            db.add(BotSettings(id=1, enabled=False, send_done=True))
+        if db.scalar(select(BotShift.id).limit(1)) is None:
+            for name, start, end in DEFAULT_SHIFTS:
+                db.add(BotShift(name=name, start=start, end=end, alias=""))
         if db.scalar(select(User.id).limit(1)) is None:
             db.add(
                 User(
@@ -58,7 +67,11 @@ async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)  # pasar a Alembic antes de producción
     add_missing_columns(engine)
     seed()
+    worker = asyncio.create_task(BotWorker().serve()) if get_settings().bot_worker_enabled else None
     yield
+    if worker:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
 
 
 app = FastAPI(title="Universia Control", lifespan=lifespan)
@@ -73,7 +86,7 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
-for module in (auth_routes, fx_routes, landing_routes, public_landing_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
+for module in (auth_routes, bot_routes, fx_routes, landing_routes, public_landing_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
     app.include_router(module.router)
 app.mount("/uploads", StaticFiles(directory=str(upload_dir())), name="uploads")
 
