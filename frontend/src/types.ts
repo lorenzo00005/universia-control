@@ -2,7 +2,7 @@ export interface User { id: number; email: string; name: string; role: string }
 export type NumberKind = "publicidad" | "principal";
 export interface WaNumber {
   id: number; session_name: string; label: string; phone: string | null;
-  provider: string; kind: NumberKind; status: string; status_changed_at: string;
+  provider: string; kind: NumberKind; bot_enabled: boolean; status: string; status_changed_at: string;
 }
 export interface Stage { id: number; name: string; position: number; is_won: boolean; is_lost: boolean }
 export interface Contact { id: number; chat_id: string; name: string | null; phone: string | null }
@@ -12,16 +12,28 @@ export interface Conversation {
   last_message_at: string | null; last_message_preview: string | null;
   first_inbound_at: string | null; first_response_at: string | null;
   campaign: string | null;
+  bot_active: boolean; needs_human: boolean; receipt_pending: boolean;
+  alias_sent: string | null; alias_shift: string | null; alias_sent_at: string | null;
 }
 export interface Message {
   id: number; conversation_id: number; direction: "in" | "out"; body: string;
-  has_media: boolean; media_mimetype: string | null; ack: number; sent_by: number | null; created_at: string;
+  has_media: boolean; media_mimetype: string | null; ack: number; sent_by: number | null; is_bot: boolean; created_at: string;
 }
 export type RealtimeEvent =
   | { type: "message"; conversation: Conversation; message: Message }
   | { type: "conversation"; conversation: Conversation }
+  | { type: "attention"; reason: "receipt" | "human"; conversation: Conversation }
   | { type: "session"; number_id: number; status: string }
   | { type: "ack"; message_id: number; ack: number };
+
+export interface BotShift { name: string; start: string; end: string; alias: string }
+export interface BotQueueItem {
+  id: number; conversation_id: number; contact: Contact; number_id: number; kind: string; status: string; not_before: string;
+}
+export interface BotState {
+  enabled: boolean; send_done: boolean; max_concurrent: number; timezone: string; ai_enabled: boolean; model: string;
+  shifts: BotShift[]; current_shift: string | null; queue: BotQueueItem[];
+}
 
 export interface FxRate { rate: number; source: "dolarapi" | "cache" | "fallback"; updated_at: string | null; enabled: boolean }
 

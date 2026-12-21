@@ -14,6 +14,7 @@ from app.models import (
     utcnow,
 )
 from app.schemas import ConversationOut, MessageOut
+from app.services import bot
 from app.services.attribution import attribute_conversation
 from app.services.media_store import clean_mimetype
 
@@ -96,6 +97,7 @@ def record_message(
     created_at: datetime,
     sent_by: int | None = None,
     media_mimetype: str | None = None,
+    is_bot: bool = False,
 ) -> tuple[Message, bool]:
     """Devuelve (mensaje, es_nuevo). Deduplica por external_id."""
     if external_id:
@@ -111,6 +113,7 @@ def record_message(
         has_media=has_media,
         media_mimetype=media_mimetype,
         sent_by=sent_by,
+        is_bot=is_bot,
         created_at=created_at,
     )
     db.add(message)
@@ -183,12 +186,18 @@ def ingest_waha_event(db: Session, body: dict) -> dict | None:
         created_at = (
             datetime.fromtimestamp(ts, tz=timezone.utc) if isinstance(ts, (int, float)) else utcnow()
         )
+        body_text = payload.get("body") or ""
+        if from_me:
+            bot.lock_conversation(db, conversation.id)  # el worker puede estar guardando este mismo mensaje
+        # Eco de un mensaje del bot; cualquier otro saliente lo escribió una persona (panel o teléfono)
+        own_echo = from_me and bot.is_own_echo(db, conversation, body_text)
         message, is_new = record_message(
             db,
             conversation,
             external_id=payload.get("id"),
             direction="out" if from_me else "in",
-            body=payload.get("body") or "",
+            body=body_text,
+            is_bot=own_echo,
             has_media=bool(payload.get("hasMedia")),
             media_mimetype=clean_mimetype((payload.get("media") or {}).get("mimetype")),
             created_at=created_at,
@@ -198,7 +207,9 @@ def ingest_waha_event(db: Session, body: dict) -> dict | None:
         if not from_me and not conversation.ctwa_clid:
             conversation.ctwa_clid = find_key(raw, "ctwaClid")
         if not from_me:
-            attribute_conversation(db, conversation, payload.get("body") or "")
+            attribute_conversation(db, conversation, body_text)
+        elif not own_echo:
+            bot.operator_wrote(db, conversation)
         db.commit()
         db.refresh(conversation)
         return message_event(conversation, message)

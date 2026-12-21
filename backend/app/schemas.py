@@ -35,12 +35,14 @@ class NumberOut(ORM):
     phone: str | None
     provider: str
     kind: NumberKind
+    bot_enabled: bool
     status: str
     status_changed_at: datetime
 
 
 class NumberUpdate(BaseModel):
     kind: NumberKind | None = None
+    bot_enabled: bool | None = None
 
 
 class StageCreate(BaseModel):
@@ -78,6 +80,12 @@ class ConversationOut(ORM):
     first_inbound_at: datetime | None
     first_response_at: datetime | None
     campaign: str | None = None
+    bot_active: bool = False
+    needs_human: bool = False
+    receipt_pending: bool = False
+    alias_sent: str | None = None
+    alias_shift: str | None = None
+    alias_sent_at: datetime | None = None
 
 
 class ConversationUpdate(BaseModel):
@@ -95,11 +103,46 @@ class MessageOut(ORM):
     media_mimetype: str | None = None
     ack: int
     sent_by: int | None
+    is_bot: bool = False
     created_at: datetime
 
 
 class SendMessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+
+
+class BotShiftIn(ORM):
+    name: str = Field(min_length=1, max_length=40)
+    start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    alias: str = Field(default="", max_length=120)
+
+
+class BotUpdate(BaseModel):
+    enabled: bool | None = None
+    send_done: bool | None = None
+
+
+class BotQueueItem(BaseModel):
+    id: int
+    conversation_id: int
+    contact: ContactOut
+    number_id: int
+    kind: str
+    status: str
+    not_before: datetime
+
+
+class BotOut(BaseModel):
+    enabled: bool
+    send_done: bool
+    max_concurrent: int
+    timezone: str
+    ai_enabled: bool
+    model: str
+    shifts: list[BotShiftIn]
+    current_shift: str | None
+    queue: list[BotQueueItem]
 
 
 class ClickIn(BaseModel):

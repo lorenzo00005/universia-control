@@ -12,6 +12,9 @@ os.environ.pop("USD_BLUE_FALLBACK_RATE", None)
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="uc-uploads-")
 os.environ["MEDIA_DIR"] = tempfile.mkdtemp(prefix="uc-media-")
 
+os.environ["BOT_WORKER_ENABLED"] = "false"  # los tests lo corren a mano, con reloj y espera falsos
+os.environ["ANTHROPIC_API_KEY"] = ""
+
 import pytest
 from fastapi.testclient import TestClient
 

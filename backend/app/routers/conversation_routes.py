@@ -1,13 +1,13 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import get_current_user
 from app.models import Conversation, Message, PipelineStage, User, WhatsAppNumber, utcnow
 from app.schemas import ConversationOut, ConversationUpdate, MessageOut, NumberKind, SendMessageIn
-from app.services import media_store
+from app.services import bot, media_store
 from app.services.hub import hub
 from app.services.ingest import message_event, record_message
 from app.services.providers import ProviderError, get_provider
@@ -27,6 +27,7 @@ def list_conversations(
     number_id: int | None = None,
     stage_id: int | None = None,
     assigned_to: int | None = None,
+    needs_attention: bool = False,
     status_filter: str | None = None,
     number_kind: NumberKind | None = None,
     limit: int = 100,
@@ -43,6 +44,8 @@ def list_conversations(
         query = query.where(Conversation.assigned_to == assigned_to)
     if status_filter:
         query = query.where(Conversation.status == status_filter)
+    if needs_attention:
+        query = query.where(or_(Conversation.needs_human, Conversation.receipt_pending))
     if number_kind is not None:
         query = query.where(
             Conversation.number_id.in_(select(WhatsAppNumber.id).where(WhatsAppNumber.kind == number_kind))
@@ -111,12 +114,49 @@ def update_conversation(
     if "assigned_to" in changes and changes["assigned_to"] is not None:
         if db.get(User, changes["assigned_to"]) is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Usuario inexistente")
+    was_won = bot.is_won_stage(db, conversation.stage_id)
     for field, value in changes.items():
         setattr(conversation, field, value)
+    if not was_won and bot.is_won_stage(db, conversation.stage_id):
+        bot.on_sale(db, conversation)  # venta marcada arrastrando a "Ganado"
+    if changes.get("status") == "closed":
+        bot.clear_attention(db, conversation)
     db.commit()
     out = ConversationOut.model_validate(conversation)
     background.add_task(hub.broadcast, {"type": "conversation", "conversation": out.model_dump(mode="json")})
     return out
+
+
+def _publish(background: BackgroundTasks, conversation: Conversation) -> ConversationOut:
+    background.add_task(hub.broadcast, bot.conversation_event(conversation))
+    return ConversationOut.model_validate(conversation)
+
+
+@router.post("/{conversation_id}/bot/reactivate", response_model=ConversationOut)
+def reactivate_bot(
+    conversation_id: int,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    conversation = _get_conversation(db, conversation_id)
+    bot.reactivate(db, conversation)
+    db.commit()
+    return _publish(background, conversation)
+
+
+@router.post("/{conversation_id}/attended", response_model=ConversationOut)
+def mark_attended(
+    conversation_id: int,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """Saca los avisos de "Comprobante" y "Necesita humano" sin marcar una venta."""
+    conversation = _get_conversation(db, conversation_id)
+    bot.clear_attention(db, conversation)
+    db.commit()
+    return _publish(background, conversation)
 
 
 @router.post("/{conversation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
@@ -138,6 +178,11 @@ def send_message(
     number = conversation.number
     if number.status != "WORKING":
         raise HTTPException(status.HTTP_409_CONFLICT, f"El número no está conectado ({number.status})")
+
+    # Antes de mandar, para que el bot no conteste al mismo tiempo que el operador
+    bot.lock_conversation(db, conversation.id)
+    bot.operator_wrote(db, conversation)
+    db.commit()
 
     try:
         external_id = get_provider(number).send_text(

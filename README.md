@@ -257,6 +257,27 @@ The Cloudflare quick tunnel is only a random-link fallback for landings.
 - `/auth/login` locks for 15 minutes after 5 failed attempts from the same IP + email, or 30 failures from one IP (HTTP 429).
 - `/docs` and `/openapi.json` are no longer reachable through any public link (use `http://localhost:8000/docs` on the machine itself).
 
+## Customer service bot
+
+A small bot that answers **new** WhatsApp chats, types like a person and hands the chat to an administrator when it gets complicated. **It never confirms a payment.** It is off by default: an administrator turns it on in the *Bot* tab, globally and then per number.
+
+- **Asks for the alias** → a short greeting and, in a second message, the alias of the current shift. The shift table (morning, afternoon, night) is edited in the *Bot* tab; the chat header shows which alias was given, when and for which shift.
+- **Sends an image or PDF, or says "ya pagué"** → a short "let me check" and the chat is tagged *Comprobante* and *Necesita humano*. A person reviews it and marks the sale as usual; the bot then says "listo" (can be turned off).
+- **Two messages in a row it does not understand, a complaint or any other question** → the bot switches off in that chat and tags it *Necesita humano*.
+- **An operator writes**, from the panel or from the phone → the bot switches off in that chat and whatever it had queued is cancelled. *Reactivar bot* turns it back on.
+- Groups, statuses and chats that existed before the bot was installed are ignored.
+
+Replies go through a queue in the database (`bot_outbox`), so a restart does not lose them. Before each reply it waits a random time, marks the chat as seen and shows "typing…" in proportion to the length. If a send fails it is not retried (WhatsApp may have delivered it anyway): the chat goes to a person. The worker runs inside the backend process, so keep a single backend instance.
+
+Messages are understood with rules. If `ANTHROPIC_API_KEY` is set, what the rules do not match is classified by Claude, which receives that message's text (first 500 characters) and can only return one label from a fixed list; its text is never sent to the customer.
+
+| Variable | Purpose |
+|---|---|
+| `ANTHROPIC_API_KEY` | Optional. Empty = rules only |
+| `BOT_MODEL` | Model used to classify (default `claude-haiku-5-5`) |
+| `BOT_TIMEZONE` | Time zone of the shifts (default `America/Argentina/Buenos_Aires`) |
+| `BOT_MAX_CONCURRENT` | Chats it types in at the same time (default 3) |
+
 ## Landing pages (built into the CRM)
 
 Create the pages your ads point to from the **Landings** tab (admin only). No separate hosting: the backend serves each landing on **its own link, different from the CRM's** (see *Two separate links* above) — and uploaded images live in `data/uploads/` (a Docker volume).
@@ -330,6 +351,8 @@ Interactive documentation at `http://localhost:8000/docs` (local only; it is not
 | `POST /track/click` (public) · `POST /conversations/{id}/sale` · `GET /conversions` · `POST /conversions/{id}/retry` | Click tracking and sending sales to Meta |
 | `GET/POST /numbers` · `POST /numbers/sync` · `GET /numbers/{id}/qr` · `/status` · `POST /numbers/{id}/restart` · `PATCH/DELETE /numbers/{id}` | WhatsApp numbers |
 | `GET /conversations` · `GET/POST /conversations/{id}/messages` · `PATCH /conversations/{id}` · `POST /conversations/{id}/read` | Inbox |
+| `POST /conversations/{id}/bot/reactivate` · `POST /conversations/{id}/attended` | Turn the bot back on in a chat · clear its attention tags |
+| `GET/PATCH /bot` · `PUT /bot/shifts` (admin) | Bot settings, queue and alias shifts |
 | `GET/POST /stages` | Pipeline stages |
 | `GET /users` | Operators |
 | `POST /webhooks/waha/{secret}` · `GET /webhooks/recent` | WAHA event intake and diagnostics |
@@ -432,7 +455,7 @@ These are the recommendations from WAHA's official guide for the reply flow:
 7. Use only **HTTPS** links and avoid ones already flagged as spam.
 8. Watch the content: topics with financial-scam words ("PIX", "boleto", "card" and similar) are monitored more closely.
 
-> Today the CRM sends the message directly through `sendText`. Steps 1 and 2 (seen and "typing…" with a random pause) are on the roadmap.
+> The [bot](#customer-service-bot) follows steps 1 and 2 (seen and "typing…" with a random pause). Messages written by an operator in the panel are sent directly through `sendText`.
 
 #### 5. What to avoid
 

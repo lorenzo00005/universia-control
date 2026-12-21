@@ -1,4 +1,4 @@
-import type { Conversation, FxRate, Landing, LandingDesign, LandingStats, Message, Stage, User, WaNumber } from "./types";
+import type { BotShift, BotState, Conversation, FxRate, Landing, LandingDesign, LandingStats, Message, Stage, User, WaNumber } from "./types";
 
 const TOKEN_KEY = "rcm_token";
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
@@ -64,7 +64,7 @@ export const api = {
   createNumber: (session_name: string, label: string) =>
     request<WaNumber>("/numbers", { method: "POST", ...json({ session_name, label }) }),
   numberStatus: (id: number) => request<WaNumber>(`/numbers/${id}/status`),
-  updateNumber: (id: number, changes: Partial<Pick<WaNumber, "kind">>) =>
+  updateNumber: (id: number, changes: Partial<Pick<WaNumber, "kind" | "bot_enabled">>) =>
     request<WaNumber>(`/numbers/${id}`, { method: "PATCH", ...json(changes) }),
   restartNumber: (id: number) => request<void>(`/numbers/${id}/restart`, { method: "POST" }),
   deleteNumber: (id: number) => request<void>(`/numbers/${id}`, { method: "DELETE" }),
@@ -75,7 +75,7 @@ export const api = {
   },
 
   stages: () => request<Stage[]>("/stages"),
-  conversations: (params: Record<string, string | number | undefined> = {}) => {
+  conversations: (params: Record<string, string | number | boolean | undefined> = {}) => {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => v !== undefined && query.set(k, String(v)));
     return request<Conversation[]>(`/conversations?${query}`);
@@ -103,6 +103,14 @@ export const api = {
   // Marca el chat como venta, lo pasa a "Ganado" y envía Purchase a Meta (segundo plano)
   markSale: (id: number, value: number | null) =>
     request<Conversation>(`/conversations/${id}/sale`, { method: "POST", ...json({ value }) }),
+  reactivateBot: (id: number) => request<Conversation>(`/conversations/${id}/bot/reactivate`, { method: "POST" }),
+  markAttended: (id: number) => request<Conversation>(`/conversations/${id}/attended`, { method: "POST" }),
+
+  // ---- Bot de atención (admin) ----
+  bot: () => request<BotState>("/bot"),
+  updateBot: (changes: Partial<Pick<BotState, "enabled" | "send_done">>) => request<BotState>("/bot", { method: "PATCH", ...json(changes) }),
+  saveBotShifts: (shifts: BotShift[]) => request<BotState>("/bot/shifts", { method: "PUT", ...json(shifts) }),
+
   // Cotización del dólar blue con la que el backend convierte las ventas en pesos a USD
   usdBlue: () => request<FxRate>("/fx/usd-blue"),
 
