@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.deps import get_current_user, require_admin
 from app.models import SessionEvent, User, WhatsAppNumber, utcnow
-from app.schemas import NumberCreate, NumberOut
+from app.schemas import NumberCreate, NumberOut, NumberUpdate
 from app.services.ingest import upsert_number
 from app.services.providers import ProviderError, get_provider, waha_provider
 
@@ -53,6 +53,17 @@ def sync_numbers(db: Session = Depends(get_db), _: User = Depends(require_admin)
         upsert_number(db, info.name, info.status, info.phone)
     db.commit()
     return db.scalars(select(WhatsAppNumber).order_by(WhatsAppNumber.id)).all()
+
+
+@router.patch("/{number_id}", response_model=NumberOut)
+def update_number(
+    number_id: int, data: NumberUpdate, db: Session = Depends(get_db), _: User = Depends(require_admin)
+):
+    number = _get_number(db, number_id)
+    for field, value in data.model_dump(exclude_unset=True, exclude_none=True).items():
+        setattr(number, field, value)
+    db.commit()
+    return number
 
 
 @router.get("/{number_id}/status", response_model=NumberOut)

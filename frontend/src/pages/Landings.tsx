@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { Landing, LandingDesign, LandingStats, WaNumber } from "../types";
+import { NUMBER_KINDS } from "../util";
 
 type EditorTab = "general" | "meta" | "design" | "stats";
 
@@ -200,6 +201,29 @@ function StatsTab({ landing }: { landing: Landing }) {
   );
 }
 
+/** Números que reciben los clics: se agregan desde un selector agrupado por tipo (se pueden mezclar). */
+function NumberPicker({ numbers, selected, onToggle }: { numbers: WaNumber[]; selected: number[]; onToggle: (id: number) => void }) {
+  const name = (n: WaNumber) => `${n.label}${n.phone ? ` · ${n.phone}` : ""}`;
+  return (
+    <>
+      <select value="" aria-label="Agregar número" onChange={(e) => e.target.value && onToggle(Number(e.target.value))}>
+        <option value="">Agregar un número…</option>
+        {NUMBER_KINDS.map(({ kind, title }) => {
+          const group = numbers.filter((n) => n.kind === kind && !selected.includes(n.id));
+          return group.length > 0 && (
+            <optgroup key={kind} label={title}>
+              {group.map((n) => <option key={n.id} value={n.id}>{name(n)}</option>)}
+            </optgroup>
+          );
+        })}
+      </select>
+      {numbers.filter((n) => selected.includes(n.id)).map((n) => (
+        <Toggle key={n.id} label={name(n)} checked onChange={() => onToggle(n.id)} />
+      ))}
+    </>
+  );
+}
+
 function Editor({ initial, numbers, onClose, onChanged }: {
   initial: Landing; numbers: WaNumber[]; onClose: () => void; onChanged: (l: Landing) => void;
 }) {
@@ -306,9 +330,9 @@ function Editor({ initial, numbers, onClose, onChanged }: {
             )}
             <h3>Números que reciben los clics</h3>
             <Toggle label="Todos los números conectados" checked={allNumbers} onChange={setAllNumbers} />
-            {!allNumbers && (numbers.length === 0 ? <p className="muted small">Todavía no hay números cargados.</p> : numbers.map((n) => (
-              <Toggle key={n.id} label={`${n.label}${n.phone ? ` · ${n.phone}` : ""}`} checked={numberIds.includes(n.id)} onChange={() => toggleNumber(n.id)} />
-            )))}
+            {!allNumbers && (numbers.length === 0 ? <p className="muted small">Todavía no hay números cargados.</p> : (
+              <NumberPicker numbers={numbers} selected={numberIds} onToggle={toggleNumber} />
+            ))}
             <p className="muted small">Los clics se reparten entre los números conectados, empezando por el que menos recibió.</p>
             <button className="primary" disabled={saving || !name.trim() || !slug} onClick={saveGeneral}>Guardar</button>
           </div>

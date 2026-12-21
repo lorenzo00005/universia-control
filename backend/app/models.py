@@ -29,6 +29,7 @@ class WhatsAppNumber(Base):
     label: Mapped[str] = mapped_column(String(120))
     phone: Mapped[str | None] = mapped_column(String(40), default=None)
     provider: Mapped[str] = mapped_column(String(20), default="waha")  # waha | cloud_api (futuro)
+    kind: Mapped[str] = mapped_column(String(20), default="principal")  # publicidad | principal
     status: Mapped[str] = mapped_column(String(30), default="STOPPED")
     status_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

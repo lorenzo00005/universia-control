@@ -1,7 +1,8 @@
 export interface User { id: number; email: string; name: string; role: string }
+export type NumberKind = "publicidad" | "principal";
 export interface WaNumber {
   id: number; session_name: string; label: string; phone: string | null;
-  provider: string; status: string; status_changed_at: string;
+  provider: string; kind: NumberKind; status: string; status_changed_at: string;
 }
 export interface Stage { id: number; name: string; position: number; is_won: boolean; is_lost: boolean }
 export interface Contact { id: number; chat_id: string; name: string | null; phone: string | null }
