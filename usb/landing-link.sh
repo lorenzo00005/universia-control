@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# NOTA: con el servicio landing-links (docker-compose.usb.yml) el CRM crea estos links solo; este script
+# queda para uso manual. No crear a mano un nombre que ya maneje el servicio.
 # Un link propio y público por landing SIN comprar dominio (Tailscale Funnel): cada nombre es un nodo
 # de Tailscale con su dirección  https://<nombre>.<tu-red>.ts.net  que solo muestra esa landing.
 #
@@ -16,6 +18,7 @@ BASE=(docker compose -f docker-compose.yml -f docker-compose.usb.yml)
 touch "$LIST"
 
 generate() {
+  local n   # el while read de abajo no debe pisar el nombre que se está agregando o quitando
   {
     echo "# GENERADO por usb/landing-link.sh — no editar a mano."
     echo "services:"
@@ -34,7 +37,8 @@ generate() {
       TS_AUTH_ONCE: "true"
     volumes:
       - ts_${n//-/_}_state:/var/lib/tailscale
-      - ./deploy/tailscale-serve.json:/config/serve.json:ro
+      # Solo el nginx de landings (8080): en este link no existen el login ni el panel
+      - ./deploy/tailscale-serve-landing.json:/config/serve.json:ro
     depends_on:
       - frontend
 YAML

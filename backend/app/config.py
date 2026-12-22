@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     landing_public_url: str = ""
     # Dominio base: cada landing queda en https://<ruta>.<dominio base> (DNS comodín *.<dominio base>)
     landing_base_domain: str = ""
+    # Links automáticos por landing (servicio landing-links, modo USB). Vacío = apagado.
+    landing_links_secret: str = ""
     # Dominios de las landings que llaman a /track/click (separados por coma)
     landing_origins: str = ""
     # Meta Conversions API (Pixel). Sin estos datos los eventos quedan en "not_configured".

@@ -20,7 +20,7 @@ from app.schemas_landing import (
     ImageOut, LandingCreate, LandingDesign, LandingGeneralUpdate, LandingMetaUpdate, LandingOut,
     LandingStats, PreviewIn,
 )
-from app.services import landing_files
+from app.services import landing_files, landing_links
 from app.services.landing_hosts import base_domain, public_url
 from app.services.landing_render import render_landing
 
@@ -76,10 +76,12 @@ def to_out(db: Session, landings: list[Landing]) -> list[LandingOut]:
     out = []
     for landing in landings:
         token = landing.meta_access_token or ""
+        link = landing_links.status_for(landing)
         out.append(
             LandingOut(
                 id=landing.id, name=landing.name, slug=landing.slug, status=landing.status,
                 domain=landing.domain, public_url=public_url(landing),
+                link_state=link.state if link else None, link_auth_url=link.auth_url if link else None,
                 wa_message=landing.wa_message, auto_redirect=landing.auto_redirect,
                 redirect_seconds=landing.redirect_seconds, all_numbers=landing.all_numbers,
                 number_ids=sorted(numbers[landing.id]), meta_pixel_id=landing.meta_pixel_id,
@@ -147,12 +149,17 @@ def update_general(landing_id: int, data: LandingGeneralUpdate, db: Session = De
         base = base_domain()
         if domain and base and (domain == base or domain.endswith("." + base)):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Ese dominio ya lo usa el link automático; usá otro")
-        if domain and db.scalar(select(Landing.id).where(Landing.domain == domain, Landing.id != landing.id)):
+        if domain and db.scalar(select(Landing.id).where(
+            (Landing.domain == domain) | (Landing.link_host == domain), Landing.id != landing.id
+        )):
             raise HTTPException(status.HTTP_409_CONFLICT, "Otra landing ya usa ese dominio")
         landing.domain = domain
+        if domain:
+            landing.link_host = None  # el dominio propio reemplaza al link automático
     if "slug" in changes and changes["slug"] != landing.slug:
         if db.scalar(select(Landing.id).where(Landing.slug == changes["slug"])):
             raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe una landing con esa ruta")
+        landing.link_host = None  # el link automático sale de la ruta: se arma uno nuevo
     for field, value in changes.items():
         if value is None:
             continue

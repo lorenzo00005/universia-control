@@ -207,6 +207,16 @@ textarea { width: 100%; background: var(--surface); border: 1px solid var(--line
 textarea:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-tint); }
 .btn { display: inline-block; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 9px 15px; font-weight: 500; cursor: pointer; }
 .lp-new { grid-template-columns: minmax(0, 420px) 1fr auto; }
+.lp-autolink { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: var(--well); font-size: 13.5px; }
+.lp-autolink .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.lp-autolink.online .dot { background: var(--won); }
+.lp-autolink.needs_login .dot, .lp-autolink.needs_approval .dot, .lp-autolink.needs_https .dot { background: #d98a00; }
+.lp-autolink.agent_offline .dot { background: #c8453b; }
+.lp-autolink .btn-link { margin-left: auto; }
+.lp-save { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lp-save-status { font-size: 14px; font-weight: 550; }
+.lp-save-status.ok { color: var(--won); }
+.lp-save-status.err { color: #c8453b; }
 .lp-notice { color: var(--won); font-weight: 550; font-size: 14px; margin: 8px 0; }
 .lp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-top: 18px; }
 .lp-card { display: grid; gap: 10px; align-content: start; }

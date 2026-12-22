@@ -26,6 +26,37 @@ function Preview({ load, mode = "desktop", deps }: { load: () => Promise<string>
   return <iframe className={`lp-frame ${mode}`} title="Vista previa" sandbox="allow-scripts" srcDoc={html} />;
 }
 
+/** Estado del link automático (un nodo de Tailscale por landing, lo crea el servicio landing-links). */
+function AutoLink({ landing }: { landing: Landing }) {
+  const s = landing.link_state;
+  if (!s) return null;
+  const text: Record<NonNullable<Landing["link_state"]>, string> = {
+    online: "Link propio activo",
+    needs_login: "Falta aprobar el link en Tailscale (una sola vez)",
+    needs_approval: "El link espera que lo apruebes en la consola de Tailscale (Machines)",
+    needs_https: "El link está conectado pero no se puede publicar: aprobalo con la misma cuenta de Tailscale del CRM, o activá HTTPS y Funnel en esa red",
+    starting: "Creando el link propio…",
+    agent_offline: "El servicio de links no está corriendo (landing-links)",
+  };
+  return (
+    <div className={`lp-autolink ${s}`}>
+      <span className="dot" aria-hidden="true" />
+      <span>{text[s]}</span>
+      {s === "needs_login" && landing.link_auth_url && (
+        <a className="btn-link" href={landing.link_auth_url} target="_blank" rel="noreferrer">Aprobar link</a>
+      )}
+    </div>
+  );
+}
+
+/** Resultado del último guardado, al lado del botón (el aviso de arriba queda fuera de la vista en formularios largos). */
+function SaveStatus({ saving, notice, error }: { saving: boolean; notice: string; error: string }) {
+  if (saving) return <span className="lp-save-status muted" role="status">Guardando…</span>;
+  if (error) return <span className="lp-save-status err" role="alert">{error}</span>;
+  if (notice) return <span className="lp-save-status ok" role="status">✓ {notice}</span>;
+  return null;
+}
+
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
     <label className="lp-field">
@@ -249,7 +280,33 @@ function Editor({ initial, numbers, onClose, onChanged }: {
   const [testCode, setTestCode] = useState(initial.meta_test_event_code ?? "");
 
   const link = linkOf(landing);
+
+  // Mientras el link automático no esté activo, se consulta su estado (aparece el botón para aprobarlo
+  // y, cuando queda activo, el link pasa a ser el propio). Solo se actualizan esos campos.
+  const pending = landing.link_state !== null && landing.link_state !== "online";
+  const landingRef = useRef(landing);
+  landingRef.current = landing;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => {
+      api.landing(landing.id).then((fresh) => {
+        const prev = landingRef.current;
+        if (prev.link_state === fresh.link_state && prev.link_auth_url === fresh.link_auth_url && prev.public_url === fresh.public_url) return;
+        const merged = { ...prev, link_state: fresh.link_state, link_auth_url: fresh.link_auth_url, public_url: fresh.public_url };
+        setLanding(merged);
+        onChanged(merged);
+      }).catch(() => undefined);
+    }, 5000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending, landing.id]);
+
   const fail = (e: unknown) => { setError(errText(e)); setNotice(""); };
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const apply = (updated: Landing, text: string) => {
     setLanding(updated);
@@ -260,6 +317,8 @@ function Editor({ initial, numbers, onClose, onChanged }: {
 
   const run = async (fn: () => Promise<void>) => {
     setSaving(true);
+    setError("");
+    setNotice("");
     try { await fn(); } catch (e) { fail(e); } finally { setSaving(false); }
   };
 
@@ -315,7 +374,8 @@ function Editor({ initial, numbers, onClose, onChanged }: {
             <Field label="Ruta" hint="Identifica la landing dentro del sistema">
               <input value={slug} maxLength={60} onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} />
             </Field>
-            <Field label="Link propio (opcional)" hint={`Link actual: ${link}. Si lo completás, esa dirección muestra solo esta landing (ej: promo.tudominio.com).`}>
+            <AutoLink landing={landing} />
+            <Field label="Dominio propio (opcional)" hint={`Link actual: ${link}.${landing.link_state ? " El link propio se crea solo con la ruta; completá esto solo si tenés un dominio comprado." : ""} Si lo completás, esa dirección muestra solo esta landing (ej: promo.tudominio.com).`}>
               <input value={domain} maxLength={200} placeholder="promo.tudominio.com" onChange={(e) => setDomain(e.target.value.toLowerCase().trim())} />
             </Field>
             <Toggle label="Landing activa" checked={active} onChange={setActive} />
@@ -334,7 +394,10 @@ function Editor({ initial, numbers, onClose, onChanged }: {
               <NumberPicker numbers={numbers} selected={numberIds} onToggle={toggleNumber} />
             ))}
             <p className="muted small">Los clics se reparten entre los números conectados, empezando por el que menos recibió.</p>
-            <button className="primary" disabled={saving || !name.trim() || !slug} onClick={saveGeneral}>Guardar</button>
+            <div className="actions lp-save">
+              <button className="primary" disabled={saving || !name.trim() || !slug} onClick={saveGeneral}>{saving ? "Guardando…" : "Guardar"}</button>
+              <SaveStatus saving={saving} notice={notice} error={error} />
+            </div>
           </div>
         )}
 
@@ -348,9 +411,10 @@ function Editor({ initial, numbers, onClose, onChanged }: {
             <Field label="Código de prueba (opcional)" hint="Lo ves en Meta → Probar eventos. Sacalo cuando termines de probar.">
               <input value={testCode} maxLength={60} onChange={(e) => setTestCode(e.target.value)} />
             </Field>
-            <div className="actions">
-              <button className="primary" disabled={saving} onClick={saveMeta}>Guardar</button>
+            <div className="actions lp-save">
+              <button className="primary" disabled={saving} onClick={saveMeta}>{saving ? "Guardando…" : "Guardar"}</button>
               {landing.has_meta_token && <button className="danger" disabled={saving} onClick={clearToken}>Quitar token</button>}
+              <SaveStatus saving={saving} notice={notice} error={error} />
             </div>
           </div>
         )}
@@ -358,7 +422,12 @@ function Editor({ initial, numbers, onClose, onChanged }: {
         {tab === "design" && (
           <>
             <DesignTab landing={landing} design={design} setDesign={setDesign} onError={fail} />
-            <div className="lp-form"><button className="primary" disabled={saving} onClick={saveDesign}>Guardar diseño</button></div>
+            <div className="lp-form">
+              <div className="actions lp-save">
+                <button className="primary" disabled={saving} onClick={saveDesign}>{saving ? "Guardando…" : "Guardar diseño"}</button>
+                <SaveStatus saving={saving} notice={notice} error={error} />
+              </div>
+            </div>
           </>
         )}
 

@@ -14,6 +14,7 @@ from app.routers import (
     bot_routes,
     conversation_routes,
     fx_routes,
+    internal_routes,
     landing_routes,
     number_routes,
     pipeline_routes,
@@ -86,7 +87,7 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
-for module in (auth_routes, bot_routes, fx_routes, landing_routes, public_landing_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
+for module in (auth_routes, bot_routes, fx_routes, internal_routes, landing_routes, public_landing_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
     app.include_router(module.router)
 app.mount("/uploads", StaticFiles(directory=str(upload_dir())), name="uploads")
 
