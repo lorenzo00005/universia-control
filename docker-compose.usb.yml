@@ -23,7 +23,7 @@ services:
   #   docker compose -f docker-compose.yml -f docker-compose.usb.yml logs tailscale
   # La sesión queda guardada en el volumen tailscale_state.
   tailscale:
-    image: tailscale/tailscale:v1.90.6
+    image: tailscale/tailscale:v1.104.7
     hostname: ${TS_LANDING_HOSTNAME:-universia}
     restart: unless-stopped
     environment:
@@ -40,24 +40,22 @@ services:
     depends_on:
       - frontend
 
-  # CRM: segundo nodo de Tailscale con otro nombre (https://crm.<tu-red>.ts.net).
-  # Privado por defecto (sin Funnel). Primera vez: ver el link de inicio de sesión con
-  #   docker compose -f docker-compose.yml -f docker-compose.usb.yml logs tailscale-panel
-  tailscale-panel:
+  # Links propios automáticos: un nodo de Tailscale Funnel por landing (https://<ruta>.<tu-red>.ts.net),
+  # creado y quitado solo según las landings del CRM. Cada nodo nuevo se aprueba desde el panel
+  # (Landings -> la landing -> General) o solo, con TS_AUTHKEY_LINKS. Ver usb/landing-links-agent.sh.
+  landing-links:
     image: tailscale/tailscale:v1.90.6
-    hostname: ${TS_PANEL_HOSTNAME:-crm}
     restart: unless-stopped
+    entrypoint: ["/bin/sh", "/agent.sh"]
     environment:
-      TS_HOSTNAME: ${TS_PANEL_HOSTNAME:-crm}
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_SERVE_CONFIG: /config/serve.json
-      TS_USERSPACE: "true"
-      TS_AUTHKEY: ${TS_AUTHKEY_PANEL:-}
-      TS_AUTH_ONCE: "true"
+      LANDING_LINKS_SECRET: ${LANDING_LINKS_SECRET:-}
+      TS_AUTHKEY_LINKS: ${TS_AUTHKEY_LINKS:-}
     volumes:
-      - tailscale_panel_state:/var/lib/tailscale
-      - ./deploy/${PANEL_SERVE_CONFIG:-tailscale-serve-panel.json}:/config/serve.json:ro
+      - landing_links_state:/var/lib/landing-links
+      - ./usb/landing-links-agent.sh:/agent.sh:ro
+      - ./deploy/tailscale-serve-landing.json:/config/serve.json:ro
     depends_on:
+      - backend
       - frontend
 
   # Solo accesible desde la propia máquina; lo de afuera entra por el túnel.
@@ -82,4 +80,4 @@ services:
 
 volumes:
   tailscale_state:
-  tailscale_panel_state:
+  landing_links_state:

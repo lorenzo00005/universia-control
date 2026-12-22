@@ -48,6 +48,7 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     ("conversion_events", "fx_rate", "DOUBLE PRECISION"),
     ("click_tracks", "landing_id", "INTEGER"),
     ("landings", "domain", "VARCHAR(200)"),
+    ("landings", "link_host", "VARCHAR(200)"),
     ("messages", "media_mimetype", "VARCHAR(100)"),
     ("messages", "media_file", "VARCHAR(200)"),
 ]

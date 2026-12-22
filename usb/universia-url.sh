@@ -22,10 +22,12 @@ ultimo_reinicio=0   # epoch del último reinicio automático de tailscale
 while true; do
   crm=$(ts_name tailscale-panel)
   land=$(ts_name tailscale)
+  url=""              # link fijo de Tailscale (el que vigila el watchdog de abajo)
   if [ -z "$land" ]; then
     land=$("${COMPOSE[@]}" logs --no-color cloudflared 2>/dev/null | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1)
   else
     land="https://$land"
+    url="$land"
   fi
   [ -n "$crm" ] && crm="https://$crm" || crm="http://localhost:5173"
   now="$crm|$land"
@@ -41,7 +43,7 @@ while true; do
   # Tras un reinicio de la máquina, a veces el Funnel queda "prendido" pero no le llega
   # tráfico (el TLS se cuelga). Si el link fijo no responde 3 veces seguidas (~1 min) y
   # hay internet, se reinicia solo el contenedor de tailscale (como mucho cada 5 min).
-  if [ -n "$ts" ]; then
+  if [ -n "$url" ]; then
     if curl -s -m 15 -o /dev/null "$url"; then
       fallos=0
     elif curl -s -m 10 -o /dev/null https://controlplane.tailscale.com; then

@@ -116,6 +116,7 @@ export const api = {
 
   // ---- Landings ----
   landings: () => request<Landing[]>("/landings"),
+  landing: (id: number) => request<Landing>(`/landings/${id}`),
   createLanding: (name: string) => request<Landing>("/landings", { method: "POST", ...json({ name }) }),
   updateLanding: (id: number, changes: Partial<Pick<Landing, "name" | "slug" | "status" | "wa_message" | "auto_redirect" | "redirect_seconds" | "all_numbers" | "number_ids">> & { domain?: string }) =>
     request<Landing>(`/landings/${id}`, { method: "PATCH", ...json(changes) }),

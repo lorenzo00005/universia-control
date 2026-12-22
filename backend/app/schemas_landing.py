@@ -171,6 +171,9 @@ class LandingOut(BaseModel):
     status: str
     domain: str | None = None
     public_url: str = ""  # link que se comparte; "/l/<ruta>" si todavía no hay dominio configurado
+    # Link automático: online | needs_login | needs_approval | starting | agent_offline (None = no aplica)
+    link_state: str | None = None
+    link_auth_url: str | None = None  # para aprobar el nodo en Tailscale
     wa_message: str
     auto_redirect: bool
     redirect_seconds: int

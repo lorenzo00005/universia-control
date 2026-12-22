@@ -278,6 +278,22 @@ Messages are understood with rules. If `ANTHROPIC_API_KEY` is set, what the rule
 | `BOT_TIMEZONE` | Time zone of the shifts (default `America/Argentina/Buenos_Aires`) |
 | `BOT_MAX_CONCURRENT` | Chats it types in at the same time (default 3) |
 
+## Automatic link per landing (USB mode)
+
+The CRM gives every landing its own public link, `https://<route>.<your-net>.ts.net`, with no script to run. The `landing-links` service (`docker-compose.usb.yml`, script `usb/landing-links-agent.sh`) asks the backend for the list of landings every 10 seconds, keeps one Tailscale Funnel node per landing pointed at the landings-only nginx (`frontend:8080`), and removes the node when the landing is deleted or its route changes. On that link the root shows that landing and nothing else exists (no login, no panel, no other landing). The CRM itself stays on its own link.
+
+```bash
+# .env
+LANDING_LINKS_SECRET=<long random text>   # shared by the backend and the service; empty = off
+TS_AUTHKEY_LINKS=                          # optional: Tailscale key "Reusable" + "Pre-approved"
+```
+
+- Without `TS_AUTHKEY_LINKS`, each new node is approved once: **Landings → the landing → General** shows an **Approve link** button (Tailscale sign-in). Once approved, the landing's link switches to its own address by itself.
+- With a reusable, pre-approved key, nodes connect on their own and nothing has to be approved.
+- A landing with a **custom domain** set does not get an automatic link.
+- If the name is already taken in your tailnet, Tailscale adds a suffix (e.g. `route-1`); the CRM uses whatever address the node actually got.
+- `usb/landing-link.sh` (manual, one node per command) is no longer needed with this service running; do not use both for the same name.
+
 ## Landing pages (built into the CRM)
 
 Create the pages your ads point to from the **Landings** tab (admin only). No separate hosting: the backend serves each landing on **its own link, different from the CRM's** (see *Two separate links* above) — and uploaded images live in `data/uploads/` (a Docker volume).
