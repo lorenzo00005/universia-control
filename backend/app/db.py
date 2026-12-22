@@ -57,6 +57,20 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     ("bot_settings", "burst_wait", "INTEGER"),
     ("bot_settings", "instructions", "TEXT NOT NULL DEFAULT ''"),
     ("bot_outbox", "faq_id", "INTEGER"),
+    ("whatsapp_numbers", "learning_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("bot_settings", "learning_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("bot_settings", "learning_retention_days", "INTEGER NOT NULL DEFAULT 90"),
+    ("bot_settings", "ready_percent", "INTEGER NOT NULL DEFAULT 95"),
+    ("bot_settings", "ready_conversations", "INTEGER NOT NULL DEFAULT 200"),
+    ("bot_settings", "use_real_timing", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("bot_phrases", "scope", "VARCHAR(12) NOT NULL DEFAULT 'todos'"),
+    ("bot_faqs", "scope", "VARCHAR(12) NOT NULL DEFAULT 'todos'"),
+]
+
+# Índices agregados después (create_all tampoco los crea en tablas que ya existen)
+EXTRA_INDEXES: list[tuple[str, set[str], str]] = [
+    ("messages", {"conversation_id", "created_at"}, "CREATE INDEX IF NOT EXISTS ix_messages_conversation_created ON messages (conversation_id, created_at)"),
+    ("bot_phrases", {"normalized", "scope"}, "CREATE UNIQUE INDEX IF NOT EXISTS uq_bot_phrases_normalized_scope ON bot_phrases (normalized, scope)"),
 ]
 
 
@@ -66,9 +80,17 @@ def add_missing_columns(bind: Engine = engine) -> None:
         if conn.dialect.name == "postgresql":
             for table, column, ddl in EXTRA_COLUMNS:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {ddl}"))
+            # La frase era única a secas; ahora lo es dentro de cada alcance (uq_bot_phrases_normalized_scope)
+            conn.execute(text("ALTER TABLE bot_phrases DROP CONSTRAINT IF EXISTS bot_phrases_normalized_key"))
+            for _, _, ddl in EXTRA_INDEXES:
+                conn.execute(text(ddl))
             return
         # SQLite (tests/desarrollo) no soporta IF NOT EXISTS en ADD COLUMN: se chequea antes
         insp = inspect(conn)
         for table, column, ddl in EXTRA_COLUMNS:
             if insp.has_table(table) and column not in {c["name"] for c in insp.get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+        insp.clear_cache()
+        for table, columns, ddl in EXTRA_INDEXES:
+            if insp.has_table(table) and columns <= {c["name"] for c in insp.get_columns(table)}:
+                conn.execute(text(ddl))

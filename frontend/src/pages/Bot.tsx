@@ -11,7 +11,7 @@ const KIND_LABEL: Record<string, string> = {
 const QUEUE_REFRESH_MS = 5000;
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Error");
 
-function Switch({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function Switch({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="check">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
@@ -91,7 +91,7 @@ function Shifts({ bot, onSaved }: { bot: BotState; onSaved: (b: BotState) => voi
   );
 }
 
-export default function Bot({ onOpenChat }: { onOpenChat: (conversationId: number) => void }) {
+export default function Bot({ onOpenChat, onPending }: { onOpenChat: (conversationId: number) => void; onPending?: (count: number) => void }) {
   const [bot, setBot] = useState<BotState | null>(null);
   const [numbers, setNumbers] = useState<WaNumber[]>([]);
   const [error, setError] = useState("");
@@ -110,6 +110,11 @@ export default function Bot({ onOpenChat }: { onOpenChat: (conversationId: numbe
     api.updateBot(changes).then(setBot).catch((e) => setError(errText(e)));
   const toggleNumber = (n: WaNumber, bot_enabled: boolean) =>
     api.updateNumber(n.id, { bot_enabled })
+      .then((saved) => setNumbers((prev) => prev.map((x) => (x.id === saved.id ? saved : x))))
+      .catch((e) => setError(errText(e)));
+
+  const toggleLearning = (n: WaNumber, learning_enabled: boolean) =>
+    api.updateNumber(n.id, { learning_enabled })
       .then((saved) => setNumbers((prev) => prev.map((x) => (x.id === saved.id ? saved : x))))
       .catch((e) => setError(errText(e)));
 
@@ -169,7 +174,10 @@ export default function Bot({ onOpenChat }: { onOpenChat: (conversationId: numbe
             )}
           </section>
 
-          <BotTraining aiEnabled={bot.ai_enabled} onOpenChat={onOpenChat} />
+          <BotTraining
+            aiEnabled={bot.ai_enabled} onOpenChat={onOpenChat}
+            learning={{ numbers: visible, onToggleNumber: toggleLearning, hasAliases: bot.shifts.some((s) => s.alias.trim()), onPending }}
+          />
         </>
       )}
     </div>

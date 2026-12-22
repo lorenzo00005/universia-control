@@ -11,7 +11,6 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
 from app.db import SessionLocal
 from app.models import (
     BotDecision,
@@ -23,8 +22,8 @@ from app.models import (
     utcnow,
 )
 from app.schemas import ConversationOut
-from app.services import bot_brain, bot_rules, bot_templates as tpl
-from app.services.bot_brain import as_utc
+from app.services import bot_brain, bot_learning, bot_rules, bot_templates as tpl, bot_timing
+from app.services.bot_brain import CHAT_DOMAINS, MAX_BURST, as_utc, burst_wait
 from app.services.bot_shifts import current_shift
 
 REPLY_DELAY = (8, 45)  # segundos antes de empezar a escribir
@@ -33,10 +32,8 @@ QUEUE_DELAY = (4, 6)  # se suma por cada mensaje que ya espera en la cola
 MAX_MESSAGE_AGE = timedelta(minutes=15)  # historial sincronizado o entregas atrasadas: no se contestan
 GREETING_GAP = timedelta(hours=6)
 DONE_GAP = timedelta(minutes=10)
-MAX_BURST = 20  # mensajes de una ráfaga que se analizan juntos
 DECISIONS_KEPT = 100
 WAITING = ("pending", "typing")  # todavía se pueden cancelar
-CHAT_DOMAINS = ("@c.us", "@lid", "@s.whatsapp.net")  # solo chats individuales
 
 
 def bot_settings(db: Session) -> BotSettings:
@@ -46,10 +43,6 @@ def bot_settings(db: Session) -> BotSettings:
         db.add(row)
         db.flush()
     return row
-
-
-def burst_wait(config: BotSettings) -> int:
-    return config.burst_wait if config.burst_wait is not None else max(0, get_settings().bot_burst_wait)
 
 
 def lock_conversation(db: Session, conversation_id: int) -> Conversation | None:
@@ -119,7 +112,7 @@ def enqueue(
     *,
     now: datetime,
     rng: random.Random,
-    delay: tuple[int, int] = REPLY_DELAY,
+    delay: tuple[float, float] = REPLY_DELAY,
     faq_id: int | None = None,
 ) -> None:
     """Agrega una respuesta (uno o más mensajes seguidos) a la cola."""
@@ -278,7 +271,7 @@ def handle_burst(
             expired = now - as_utc(batch[-1].created_at) > MAX_MESSAGE_AGE  # el sistema estuvo apagado
             if not expired:
                 incoming = [bot_brain.Incoming(m.body, bot_brain.message_kind(m)) for m in batch]
-                decision = bot_brain.understand(db, incoming, bot_brain.read_context(db, conversation, batch), classify)
+                decision = bot_brain.understand(db, incoming, bot_brain.read_context(db, conversation, batch), classify, number_kind=conversation.number.kind)
         db.commit()  # la IA pudo tardar: se decide con el estado actual
 
         conversation = lock_conversation(db, conversation_id)
@@ -291,8 +284,10 @@ def handle_burst(
                 events = hand_off(db, conversation, "el mensaje venció sin analizarse")
             elif decision:
                 texts = [m.body for m in batch if m.body.strip()]
+                plan = _plan(db, conversation, decision, texts, now)
                 _log(db, conversation, decision, texts, now)
-                events = _apply(db, conversation, decision, texts, now, rng)
+                bot_learning.log_active(db, conversation, batch, decision, plan, now)
+                events = _apply(db, conversation, decision, plan, now, rng)
         db.commit()
         return events
 
@@ -319,9 +314,9 @@ def _log(db: Session, conversation: Conversation, decision: bot_brain.Decision, 
         db.execute(delete(BotDecision).where(BotDecision.id < oldest))
 
 
-def _apply(
-    db: Session, conversation: Conversation, decision: bot_brain.Decision, texts: list[str], now: datetime, rng: random.Random
-) -> list[dict]:
+def _plan(
+    db: Session, conversation: Conversation, decision: bot_brain.Decision, texts: list[str], now: datetime
+) -> bot_brain.Plan:
     shift = current_shift(db, now)
     waiting = db.execute(
         select(BotOutbox.kind, BotOutbox.faq_id).where(
@@ -336,7 +331,12 @@ def _apply(
         greeted=_has_item(db, conversation, tpl.SALUDO, since=now - GREETING_GAP),
         waiting=frozenset((kind, faq_id) for kind, faq_id in waiting),
     )
-    plan = bot_brain.make_plan(decision, state, texts, now)
+    return bot_brain.make_plan(decision, state, texts, now)
+
+
+def _apply(
+    db: Session, conversation: Conversation, decision: bot_brain.Decision, plan: bot_brain.Plan, now: datetime, rng: random.Random
+) -> list[dict]:
     conversation.bot_misses = plan.misses
     if plan.hand_off:
         return hand_off(db, conversation, plan.hand_off)
@@ -345,6 +345,7 @@ def _apply(
         conversation.needs_human = True
         cancel_pending(db, conversation, "llegó un comprobante")
     if plan.replies:
-        delay = RECEIPT_DELAY if plan.receipt else REPLY_DELAY
+        real = bot_timing.real_pace(db, conversation.number.kind, now)
+        delay = real.delay if real else RECEIPT_DELAY if plan.receipt else REPLY_DELAY
         enqueue(db, conversation, [kind for kind, _ in plan.replies], now=now, rng=rng, delay=delay, faq_id=decision.faq_id)
     return [attention_event(conversation, "receipt")] if plan.receipt else []

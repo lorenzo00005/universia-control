@@ -15,6 +15,7 @@ import type { User } from "./types";
 type Tab = "chat" | "pipeline" | "numbers" | "bot" | "landings" | "waha";
 
 const ADMIN_TABS: Tab[] = ["bot", "landings", "waha"];
+const PENDING_REFRESH_MS = 60_000;
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -80,6 +81,17 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   const notify = useMessageNotifications(goToChat);
 
+  // Sugerencias del bot sin decidir: se muestran como contador en la pestaña
+  const [pending, setPending] = useState(0);
+  const isAdmin = user.role === "admin";
+  useEffect(() => {
+    if (!isAdmin) return;
+    const load = () => { api.learningPending().then((r) => setPending(r.count)).catch(() => undefined); };
+    load();
+    const timer = window.setInterval(load, PENDING_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [isAdmin]);
+
   const labels: Record<Tab, string> = { chat: "Chat", pipeline: "Pipeline", numbers: "Números", bot: "Bot", landings: "Landings", waha: "WAHA" };
 
   return (
@@ -92,6 +104,7 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
           <button key={t} className={tab === t ? "rail-tab active" : "rail-tab"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>
             <Icon name={t} />
             <span>{labels[t]}</span>
+            {t === "bot" && pending > 0 && <span className="badge rail-badge" aria-label={`${pending} sugerencias pendientes`}>{pending}</span>}
           </button>
         ))}
         <span className="spacer" />
@@ -119,7 +132,7 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
           {tab === "chat" && <Chat user={user} initialConversationId={openConversation} openNonce={openNonce} />}
           {tab === "pipeline" && <Pipeline onOpenChat={goToChat} />}
           {tab === "numbers" && <Numbers user={user} />}
-          {tab === "bot" && user.role === "admin" && <Bot onOpenChat={goToChat} />}
+          {tab === "bot" && user.role === "admin" && <Bot onOpenChat={goToChat} onPending={setPending} />}
           {tab === "landings" && user.role === "admin" && <Landings />}
           {tab === "waha" && user.role === "admin" && <Waha />}
         </div>

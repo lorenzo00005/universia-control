@@ -1,17 +1,20 @@
 """Qué entendió el bot y qué haría. Este módulo solo lee la base: lo usan el bot de verdad y el cuadro "Probar"."""
 import random
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import BotFaq, BotPhrase, BotSettings, Conversation, ConversationAttribution, Message
 from app.services import bot_ai, bot_rules, bot_templates as tpl
 from app.services.bot_shifts import current_shift
 
 MAX_MISSES = 2
+MAX_BURST = 20  # mensajes de una ráfaga que se analizan juntos
+CHAT_DOMAINS = ("@c.us", "@lid", "@s.whatsapp.net")  # solo chats individuales
 CONTEXT_MESSAGES = 5
 CONTEXT_GAP = timedelta(hours=6)  # lo más viejo ya no es parte de la misma charla
 ALIAS_REPEAT_GAP = timedelta(minutes=10)
@@ -22,7 +25,13 @@ TEXT, RECEIPT, STICKER, AUDIO, LOCATION, CONTACT, FILE, EMPTY = (
 )
 FOR_A_PERSON = {AUDIO: "mandó un audio", LOCATION: "mandó una ubicación", CONTACT: "mandó un contacto", FILE: "mandó un archivo"}
 
+SCOPE_ALL = "todos"  # alcance de frases y preguntas: todos | publicidad | principal
+
 SOURCE_RULE, SOURCE_AI, SOURCE_NONE = "regla", "ia", "nada"
+
+
+def burst_wait(config: BotSettings) -> int:
+    return config.burst_wait if config.burst_wait is not None else max(0, get_settings().bot_burst_wait)
 
 
 def as_utc(value: datetime) -> datetime:
@@ -120,15 +129,43 @@ def read_context(db: Session, conversation: Conversation, batch: Sequence[Messag
     )
 
 
-def active_faqs(db: Session) -> list[BotFaq]:
-    return list(db.scalars(select(BotFaq).where(BotFaq.active.is_(True)).order_by(BotFaq.id)))
+@dataclass(frozen=True)
+class Knowledge:
+    """Listas aprobadas que valen para un tipo de número."""
+
+    phrases: Sequence[bot_rules.Phrase]
+    faqs: Sequence[BotFaq]
+    instructions: str = ""
+
+
+def load_knowledge(db: Session, number_kind: str | None = None) -> Knowledge:
+    """Las de alcance "todos" más las de ese tipo de número, que tienen prioridad."""
+
+    def phrases(scope: str) -> list[bot_rules.Phrase]:
+        rows = db.execute(
+            select(BotPhrase.intent, BotPhrase.phrase)
+            .where(BotPhrase.active.is_(True), BotPhrase.scope == scope).order_by(BotPhrase.id)
+        )
+        return bot_rules.build([tuple(r) for r in rows], [(f.id, f.examples) for f in faqs if f.scope == scope])
+
+    scopes = [SCOPE_ALL] + ([number_kind] if number_kind else [])
+    faqs = list(db.scalars(select(BotFaq).where(BotFaq.active.is_(True), BotFaq.scope.in_(scopes)).order_by(BotFaq.id)))
+    own = [replace(p, scoped=True) for p in phrases(number_kind)] if number_kind else []
+    config = db.get(BotSettings, 1)
+    return Knowledge([*own, *phrases(SCOPE_ALL)], faqs, config.instructions if config else "")
 
 
 # ---------- entender ----------
 
 
 def understand(
-    db: Session, batch: Sequence[Incoming], context: Context, classify: Callable[..., bot_ai.AiResult] | None = None
+    db: Session,
+    batch: Sequence[Incoming],
+    context: Context,
+    classify: Callable[..., bot_ai.AiResult] | None = None,
+    *,
+    number_kind: str | None = None,
+    knowledge: Knowledge | None = None,
 ) -> Decision | None:
     """Intención de los mensajes nuevos, analizados juntos. None si no hay nada que contestar."""
     kinds = {m.kind for m in batch}
@@ -145,13 +182,11 @@ def understand(
     if not texts:
         return None
 
-    faqs = active_faqs(db)
-    rows = db.execute(select(BotPhrase.intent, BotPhrase.phrase).where(BotPhrase.active.is_(True)).order_by(BotPhrase.id))
-    phrases = bot_rules.build([tuple(r) for r in rows], [(f.id, f.examples) for f in faqs])
+    knowledge = knowledge or load_knowledge(db, number_kind)
 
     def rules(messages: list[str]) -> bot_rules.Rule | None:
         return bot_rules.analyze(
-            messages, phrases, last_out=context.last_out, last_out_is_bot=context.last_out_is_bot, previous=context.unanswered
+            messages, knowledge.phrases, last_out=context.last_out, last_out_is_bot=context.last_out_is_bot, previous=context.unanswered
         )
 
     rule = rules(texts)
@@ -161,13 +196,12 @@ def understand(
     if rule:
         return Decision(rule.intent, SOURCE_RULE, rule.confidence, rule.reason, rule.faq_id, rule.explicit)
 
-    config = db.get(BotSettings, 1)
     result = (classify or bot_ai.classify)(
         texts,
         previous=context.client,
         alias_delivered=context.alias_delivered,
-        instructions=config.instructions if config else "",
-        faqs=[bot_ai.AiFaq(f.id, f.title, f.examples) for f in faqs],
+        instructions=knowledge.instructions,
+        faqs=[bot_ai.AiFaq(f.id, f.title, f.examples) for f in knowledge.faqs],
     )
     return Decision(
         result.intent, SOURCE_AI if result.answered else SOURCE_NONE, result.confidence, result.reason, result.faq_id
@@ -219,6 +253,47 @@ def make_plan(decision: Decision, state: State, texts: Sequence[str], now: datet
 # ---------- probar ----------
 
 
+@dataclass(frozen=True)
+class Rehearsal:
+    """Lo que el bot haría, sin hacerlo."""
+
+    decision: Decision
+    plan: Plan
+    replies: list[str]
+
+
+def render_replies(db: Session, plan: Plan, alias: str, rng: random.Random) -> list[str]:
+    replies = []
+    for kind, faq_id in plan.replies:
+        if kind == tpl.FAQ:
+            faq = db.get(BotFaq, faq_id)
+            replies.append(faq.answer if faq else "")
+        else:
+            replies.append(rng.choice(tpl.TEMPLATES[kind]).replace("{alias}", alias))
+    return replies
+
+
+def rehearse(
+    db: Session,
+    batch: Sequence[Incoming],
+    context: Context,
+    *,
+    now: datetime,
+    rng: random.Random = random,
+    classify: Callable[..., bot_ai.AiResult] | None = None,
+    number_kind: str | None = None,
+    knowledge: Knowledge | None = None,
+) -> Rehearsal | None:
+    """Decisión sin efectos: la usan el cuadro "Probar" y el modo aprendizaje. Solo lee la base."""
+    decision = understand(db, batch, context, classify, number_kind=number_kind, knowledge=knowledge)
+    if decision is None:
+        return None
+    shift = current_shift(db, now)
+    alias = shift.alias.strip() if shift else ""
+    plan = make_plan(decision, State(has_alias=bool(alias)), [m.text for m in batch if m.text.strip()], now)
+    return Rehearsal(decision, plan, render_replies(db, plan, alias, rng))
+
+
 def simulate(
     db: Session,
     messages: Sequence[str],
@@ -226,20 +301,15 @@ def simulate(
     now: datetime,
     rng: random.Random = random,
     classify: Callable[..., bot_ai.AiResult] | None = None,
+    number_kind: str | None = None,
 ) -> dict:
     """Lo que pasaría con un cliente nuevo que manda estos mensajes seguidos. No escribe ni manda nada."""
     messages = [m for m in messages if m.strip()]
-    decision = understand(db, [Incoming(m) for m in messages], Context(), classify)
-    shift = current_shift(db, now)
-    alias = shift.alias.strip() if shift else ""
-    plan = make_plan(decision, State(has_alias=bool(alias)), messages, now)
+    result = rehearse(
+        db, [Incoming(m) for m in messages], Context(), now=now, rng=rng, classify=classify, number_kind=number_kind
+    )
+    decision, plan = result.decision, result.plan
     faq = db.get(BotFaq, decision.faq_id) if decision.faq_id is not None else None
-    replies = []
-    for kind, _ in plan.replies:
-        if kind == tpl.FAQ:
-            replies.append(faq.answer)
-        else:
-            replies.append(rng.choice(tpl.TEMPLATES[kind]).replace("{alias}", alias))
     return {
         "normalized": bot_rules.normalize("\n".join(messages)),
         "intent": decision.intent,
@@ -248,7 +318,7 @@ def simulate(
         "reason": decision.reason,
         "faq_id": decision.faq_id,
         "faq_title": faq.title if faq else None,
-        "replies": replies,
+        "replies": result.replies,
         "hand_off": plan.hand_off,
         "receipt": plan.receipt,
         "note": plan.note,

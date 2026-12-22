@@ -167,7 +167,7 @@ main { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minm
 .bot-scroll { overflow-x: auto; }
 .bot-page textarea { width: 100%; font: inherit; background: var(--surface); color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; line-height: 1.45; }
 .bot-page textarea:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-tint); }
-.bot-page .check .bot-seconds { width: 76px; height: auto; padding: 6px 8px; }
+.bot-page .bot-seconds, .bot-page .check .bot-seconds { width: 76px; height: auto; padding: 6px 8px; }
 .bot-page summary { cursor: pointer; font-size: 14px; font-weight: 550; }
 .bot-page button.small { padding: 5px 10px; }
 .bot-versions { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; max-height: 320px; overflow: auto; }
@@ -182,12 +182,31 @@ main { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minm
 .bot-phrase button { border: 0; background: transparent; color: inherit; padding: 4px 4px 4px 11px; font-weight: 500; }
 .bot-phrase button:last-child { padding: 4px 10px 4px 4px; }
 .bot-phrase.off { background: var(--well); color: var(--muted); } .bot-phrase.off button:first-child { text-decoration: line-through; }
-.bot-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.bot-add { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
 .bot-result { display: grid; gap: 8px; padding: 14px; border-radius: 12px; background: var(--paper); }
 .bot-result dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 14px; }
 .bot-result dt { color: var(--muted); } .bot-result dd { margin: 0; overflow-wrap: anywhere; } .bot-result p { margin: 0; }
 .bot-log { max-height: 460px; overflow: auto; } .bot-log td { vertical-align: top; }
 .bot-message { min-width: 180px; max-width: 320px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-scope { width: auto; max-width: 220px; } .bot-faqs .bot-scope { margin-top: 6px; width: 100%; padding: 5px 8px; font-size: 13px; }
+.bot-phrase em { font-style: normal; opacity: .7; }
+.rail-badge { position: absolute; top: 4px; right: 4px; }
+.learn-block, .learn-suggestions, .learn-edit { display: grid; gap: 8px; min-width: 0; }
+.learn-block { border-top: 1px solid var(--line); padding-top: 14px; } .bot-page h4 { margin: 0; font-size: 15px; }
+.learn-switches { display: flex; flex-wrap: wrap; gap: 8px 20px; } .learn-switches .check { margin: 0; }
+.learn-warning { background: var(--warn-tint); color: var(--warn); border-radius: 10px; padding: 10px 12px; }
+.learn-filters { display: flex; flex-wrap: wrap; gap: 10px; } .learn-filters .segmented { flex: 1; min-width: 260px; } .learn-filters select { width: auto; }
+.learn-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.learn-card { display: grid; gap: 10px; padding: 14px; border-radius: 12px; background: var(--paper); align-content: start; }
+.learn-card dl { margin: 0; display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; font-size: 14px; }
+.learn-card dt { color: var(--muted); } .learn-card dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.learn-ready { margin-left: 8px; background: var(--won-tint); color: var(--won); border-radius: 99px; padding: 2px 10px; font-size: 12.5px; }
+.bot-page progress { width: 100%; height: 8px; accent-color: var(--signal); }
+.learn-suggestions { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow: auto; }
+.learn-suggestions li { display: grid; gap: 6px; border-top: 1px solid var(--line); padding: 10px 0; min-width: 0; }
+.learn-answer { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+.learn-settings { display: grid; gap: 10px; margin-top: 10px; justify-items: start; }
+.learn-field { display: flex; align-items: center; gap: 10px; } .learn-field input { width: 100px; padding: 6px 8px; }
 .number-section { margin-top: 26px; }
 .number-section .grid { margin-top: 10px; }
 .kind-select { display: grid; gap: 4px; color: var(--muted); }

@@ -11,6 +11,7 @@ from app.db import Base, SessionLocal, add_missing_columns, engine
 from app.models import BotPhrase, BotSettings, BotShift, PipelineStage, User
 from app.routers import (
     auth_routes,
+    bot_learning_routes,
     bot_routes,
     bot_training_routes,
     conversation_routes,
@@ -30,6 +31,7 @@ from app.security import hash_password
 from app.services.bot_phrases import SEED
 from app.services.bot_rules import normalize
 from app.services.bot_shifts import DEFAULT_SHIFTS
+from app.services.bot_learning_worker import LearningWorker
 from app.services.bot_worker import BotWorker
 from app.services.landing_files import upload_dir
 
@@ -74,11 +76,13 @@ async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)  # pasar a Alembic antes de producción
     add_missing_columns(engine)
     seed()
-    worker = asyncio.create_task(BotWorker().serve()) if get_settings().bot_worker_enabled else None
+    workers = (
+        [asyncio.create_task(w.serve()) for w in (BotWorker(), LearningWorker())] if get_settings().bot_worker_enabled else []
+    )
     yield
-    if worker:
+    for worker in workers:
         worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
+    await asyncio.gather(*workers, return_exceptions=True)
 
 
 app = FastAPI(title="Universia Control", lifespan=lifespan)
@@ -93,7 +97,7 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=True,
 )
-for module in (auth_routes, bot_routes, bot_training_routes, fx_routes, internal_routes, landing_routes, public_landing_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
+for module in (auth_routes, bot_learning_routes, bot_routes, bot_training_routes, fx_routes, internal_routes, landing_routes, public_landing_routes, number_routes, conversation_routes, pipeline_routes, system_routes, tracking_routes, user_routes, webhook_routes, ws_routes):
     app.include_router(module.router)
 app.mount("/uploads", StaticFiles(directory=str(upload_dir())), name="uploads")
 

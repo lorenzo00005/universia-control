@@ -1,4 +1,4 @@
-import type { BotDecision, BotFaq, BotInstructions, BotPhrase, BotShift, BotState, BotTestResult, Conversation, FxRate, Landing, LandingDesign, LandingStats, Message, Stage, User, WaNumber } from "./types";
+import type { BotDecision, BotFaq, BotInstructions, BotPhrase, BotShift, BotState, BotTestResult, Conversation, Disagreement, FxRate, Landing, LandingDesign, LandingStats, LearningJob, LearningState, Message, NumberKind, Scope, Stage, Suggestion, SuggestionContent, User, WaNumber } from "./types";
 
 const TOKEN_KEY = "rcm_token";
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
@@ -64,7 +64,7 @@ export const api = {
   createNumber: (session_name: string, label: string) =>
     request<WaNumber>("/numbers", { method: "POST", ...json({ session_name, label }) }),
   numberStatus: (id: number) => request<WaNumber>(`/numbers/${id}/status`),
-  updateNumber: (id: number, changes: Partial<Pick<WaNumber, "kind" | "bot_enabled">>) =>
+  updateNumber: (id: number, changes: Partial<Pick<WaNumber, "kind" | "bot_enabled" | "learning_enabled">>) =>
     request<WaNumber>(`/numbers/${id}`, { method: "PATCH", ...json(changes) }),
   restartNumber: (id: number) => request<void>(`/numbers/${id}/restart`, { method: "POST" }),
   deleteNumber: (id: number) => request<void>(`/numbers/${id}`, { method: "DELETE" }),
@@ -124,13 +124,32 @@ export const api = {
   updateBotFaq: (id: number, faq: Omit<BotFaq, "id">) => request<BotFaq>(`/bot/faqs/${id}`, { method: "PUT", ...json(faq) }),
   deleteBotFaq: (id: number) => request<void>(`/bot/faqs/${id}`, { method: "DELETE" }),
   botPhrases: () => request<BotPhrase[]>("/bot/phrases"),
-  addBotPhrase: (intent: string, phrase: string) => request<BotPhrase>("/bot/phrases", { method: "POST", ...json({ intent, phrase }) }),
+  addBotPhrase: (intent: string, phrase: string, scope?: Scope) => request<BotPhrase>("/bot/phrases", { method: "POST", ...json({ intent, phrase, scope }) }),
   updateBotPhrase: (id: number, active: boolean) => request<BotPhrase>(`/bot/phrases/${id}`, { method: "PATCH", ...json({ active }) }),
   deleteBotPhrase: (id: number) => request<void>(`/bot/phrases/${id}`, { method: "DELETE" }),
-  testBot: (messages: string[]) => request<BotTestResult>("/bot/test", { method: "POST", ...json({ messages }) }),
+  testBot: (messages: string[], number_kind?: NumberKind) => request<BotTestResult>("/bot/test", { method: "POST", ...json({ messages, number_kind }) }),
   botDecisions: () => request<BotDecision[]>("/bot/decisions"),
   correctBotDecision: (id: number, intent: string, faq_id: number | null) =>
     request<BotDecision>(`/bot/decisions/${id}/correct`, { method: "POST", ...json({ intent, faq_id }) }),
+
+  // ---- Modo aprendizaje (admin) ----
+  learning: (days: number) => request<LearningState>(`/bot/learning?days=${days}`),
+  updateLearning: (changes: Partial<Pick<LearningState, "enabled" | "retention_days" | "ready_percent" | "ready_conversations" | "use_real_timing">>) =>
+    request<LearningState>("/bot/learning", { method: "PATCH", ...json(changes) }),
+  deleteLearning: () => request<void>("/bot/learning", { method: "DELETE" }),
+  learningPending: () => request<{ count: number }>("/bot/learning/pending"),
+  suggestions: (singles: boolean) => request<Suggestion[]>(`/bot/learning/suggestions?singles=${singles}`),
+  approveSuggestion: (id: number, changes: SuggestionContent & { scope?: Scope }) =>
+    request<void>(`/bot/learning/suggestions/${id}/approve`, { method: "POST", ...json(changes) }),
+  rejectSuggestion: (id: number) => request<void>(`/bot/learning/suggestions/${id}/reject`, { method: "POST" }),
+  disagreements: (days: number, kind?: NumberKind) => request<Disagreement[]>(`/bot/learning/disagreements?days=${days}${kind ? `&kind=${kind}` : ""}`),
+  correctLearningLog: (id: number, intent: string, faq_id: number | null) =>
+    request<Disagreement>(`/bot/learning/logs/${id}/correct`, { method: "POST", ...json({ intent, faq_id }) }),
+  startHistory: (days: number) => request<LearningJob>("/bot/learning/history", { method: "POST", ...json({ days }) }),
+  pauseHistory: () => request<LearningJob>("/bot/learning/history/pause", { method: "POST" }),
+  resumeHistory: () => request<LearningJob>("/bot/learning/history/resume", { method: "POST" }),
+  previewImprove: () => request<{ enabled: boolean; model: string; groups: number; records: number; cost_usd: number | null }>("/bot/learning/improve"),
+  startImprove: () => request<LearningJob>("/bot/learning/improve", { method: "POST" }),
 
   // Cotización del dólar blue con la que el backend convierte las ventas en pesos a USD
   usdBlue: () => request<FxRate>("/fx/usd-blue"),

@@ -1,8 +1,9 @@
 export interface User { id: number; email: string; name: string; role: string }
 export type NumberKind = "publicidad" | "principal";
+export type Scope = "todos" | NumberKind; // para qué números vale una frase o pregunta
 export interface WaNumber {
   id: number; session_name: string; label: string; phone: string | null;
-  provider: string; kind: NumberKind; bot_enabled: boolean; status: string; status_changed_at: string;
+  provider: string; kind: NumberKind; bot_enabled: boolean; learning_enabled?: boolean; status: string; status_changed_at: string;
 }
 export interface Stage { id: number; name: string; position: number; is_won: boolean; is_lost: boolean }
 export interface Contact { id: number; chat_id: string; name: string | null; phone: string | null }
@@ -39,8 +40,8 @@ export interface BotInstructions {
   text: string; max_chars: number;
   versions: { id: number; created_at: string; author: string | null; chars: number; preview: string }[];
 }
-export interface BotFaq { id: number; title: string; examples: string[]; answer: string; active: boolean }
-export interface BotPhrase { id: number; intent: string; phrase: string; active: boolean }
+export interface BotFaq { id: number; title: string; examples: string[]; answer: string; active: boolean; scope?: Scope }
+export interface BotPhrase { id: number; intent: string; phrase: string; active: boolean; scope?: Scope }
 export interface BotTestResult {
   normalized: string; intent: string; source: string; confidence: number | null; reason: string;
   faq_id: number | null; faq_title: string | null; replies: string[]; hand_off: string | null; receipt: boolean; note: string;
@@ -48,6 +49,28 @@ export interface BotTestResult {
 export interface BotDecision {
   id: number; conversation_id: number; contact: Contact; text: string; intent: string; source: string;
   confidence: number | null; reason: string; faq_title: string | null; corrected_to: string | null; created_at: string;
+}
+
+export interface LearningCard {
+  number_kind: NumberKind; observed: number; agreement: number | null; coverage: number | null; precision: number | null; unanswered: number;
+  ready: boolean; ready_agreement: number | null; ready_compared: number; progress: number;
+}
+export interface LearningTiming {
+  number_kind: NumberKind; shift: string; seconds_p25: number; seconds_p50: number; seconds_p75: number;
+  cps_p25: number | null; cps_p50: number | null; cps_p75: number | null; samples: number;
+}
+export interface LearningJob { status: "corriendo" | "pausado" | "terminado" | "error"; days: number; done: number; total: number; added: number; error: string | null }
+export interface LearningState {
+  enabled: boolean; retention_days: number; ready_percent: number; ready_conversations: number; use_real_timing: boolean; min_samples: number;
+  ai_enabled: boolean; pending: number; cards: LearningCard[]; timing: LearningTiming[]; history: LearningJob | null; improve: LearningJob | null;
+}
+export interface SuggestionContent { phrase?: string | null; title?: string | null; examples?: string[] | null; answer?: string | null }
+export interface Suggestion {
+  id: number; type: "frase" | "faq"; scope: Scope; intent: string; content: SuggestionContent; support: number; improved: boolean; created_at: string;
+}
+export interface Disagreement {
+  id: number; conversation_id: number; contact: Contact; number_kind: NumberKind; text: string; intent: string; would_reply: string;
+  response: string | null; gave_alias: boolean; corrected_to: string | null; created_at: string;
 }
 
 export interface FxRate { rate: number; source: "dolarapi" | "cache" | "fallback"; updated_at: string | null; enabled: boolean }

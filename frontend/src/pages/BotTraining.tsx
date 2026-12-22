@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { BotDecision, BotFaq, BotInstructions, BotPhrase, BotTestResult } from "../types";
+import type { BotDecision, BotFaq, BotInstructions, BotPhrase, BotTestResult, NumberKind, Scope } from "../types";
 import { contactName } from "../util";
+import BotLearning from "./BotLearning";
 
 const INTENTS: { id: string; label: string }[] = [
   { id: "pide_alias", label: "Pide el alias" },
@@ -11,17 +12,29 @@ const INTENTS: { id: string; label: string }[] = [
   { id: "reclamo", label: "Reclamo (pasa a una persona)" },
   { id: "otra_cosa", label: "Otra cosa" },
 ];
-const intentLabel = (id: string) => (id === "faq" ? "Pregunta frecuente" : INTENTS.find((i) => i.id === id)?.label ?? id);
+export const SCOPES: { id: Scope; label: string }[] = [
+  { id: "todos", label: "Todos los números" },
+  { id: "publicidad", label: "Solo publicidad" },
+  { id: "principal", label: "Solo principales" },
+];
+export function ScopeSelect({ value, label, onChange }: { value: Scope; label: string; onChange: (s: Scope) => void }) {
+  return (
+    <select className="bot-scope" value={value} aria-label={label} onChange={(e) => onChange(e.target.value as Scope)}>
+      {SCOPES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+    </select>
+  );
+}
+export const intentLabel = (id: string) => (id === "faq" ? "Pregunta frecuente" : INTENTS.find((i) => i.id === id)?.label ?? id);
 const SOURCE_LABEL: Record<string, string> = { regla: "Regla", ia: "IA", nada: "Nada" };
 const DECISIONS_REFRESH_MS = 10_000;
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : "Error");
+export const errText = (e: unknown) => (e instanceof Error ? e.message : "Error");
 const count = (text: string) => [...text].length; // como lo cuenta el servidor: un emoji es uno
-const when = (iso: string) => new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-const percent = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)}%`);
+export const when = (iso: string) => new Date(iso).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+export const percent = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)}%`);
 
-type Note = { ok: boolean; text: string } | null;
-const Status = ({ note }: { note: Note }) =>
+export type Note = { ok: boolean; text: string } | null;
+export const Status = ({ note }: { note: Note }) =>
   note && <span role="status" className={note.ok ? "sale-note small" : "error"}>{note.text}</span>;
 
 // ---------- instrucciones ----------
@@ -117,7 +130,7 @@ export function Instructions({ aiEnabled }: { aiEnabled: boolean }) {
 // ---------- preguntas frecuentes ----------
 
 type FaqDraft = Omit<BotFaq, "id" | "examples"> & { examples: string };
-const toDraft = (f: BotFaq): FaqDraft => ({ title: f.title, answer: f.answer, active: f.active, examples: f.examples.join("\n") });
+const toDraft = (f: BotFaq): FaqDraft => ({ title: f.title, answer: f.answer, active: f.active, examples: f.examples.join("\n"), scope: f.scope });
 const EMPTY: FaqDraft = { title: "", examples: "", answer: "", active: true };
 
 function FaqRow({ faq, onSave, onDelete }: { faq: BotFaq | null; onSave: (f: Omit<BotFaq, "id">) => Promise<unknown>; onDelete: () => Promise<unknown> | void }) {
@@ -135,7 +148,10 @@ function FaqRow({ faq, onSave, onDelete }: { faq: BotFaq | null; onSave: (f: Omi
   };
   return (
     <tr>
-      <td><input value={value.title} maxLength={120} placeholder="Horarios" aria-label={`Título ${name}`} onChange={(e) => edit({ title: e.target.value })} /></td>
+      <td>
+        <input value={value.title} maxLength={120} placeholder="Horarios" aria-label={`Título ${name}`} onChange={(e) => edit({ title: e.target.value })} />
+        <ScopeSelect value={value.scope ?? "todos"} label={`Vale para ${name}`} onChange={(scope) => edit({ scope })} />
+      </td>
       <td><textarea rows={3} value={value.examples} placeholder={"Un ejemplo por línea\na qué hora abren"} aria-label={`Ejemplos ${name}`} onChange={(e) => edit({ examples: e.target.value })} /></td>
       <td>
         <textarea rows={3} value={value.answer} maxLength={2000} placeholder="Lo que recibe el cliente, tal cual" aria-label={`Respuesta ${name}`} onChange={(e) => edit({ answer: e.target.value })} />
@@ -186,6 +202,7 @@ export function Faqs({ faqs, reload }: { faqs: BotFaq[]; reload: () => Promise<v
 export function Phrases({ phrases, reload }: { phrases: BotPhrase[]; reload: () => Promise<void> }) {
   const [intent, setIntent] = useState("pide_alias");
   const [text, setText] = useState("");
+  const [scope, setScope] = useState<Scope>("todos");
   const [note, setNote] = useState<Note>(null);
   const shown = phrases.filter((p) => p.intent === intent);
   const run = (action: Promise<unknown>, done: string) =>
@@ -193,7 +210,7 @@ export function Phrases({ phrases, reload }: { phrases: BotPhrase[]; reload: () 
   const add = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
-    run(api.addBotPhrase(intent, text.trim()).then(() => setText("")), "Frase agregada");
+    run(api.addBotPhrase(intent, text.trim(), scope === "todos" ? undefined : scope).then(() => setText("")), "Frase agregada");
   };
   return (
     <section className="card" aria-label="Frases por intención">
@@ -211,13 +228,14 @@ export function Phrases({ phrases, reload }: { phrases: BotPhrase[]; reload: () 
         {shown.length === 0 && <span className="muted small">No hay frases en esta intención.</span>}
         {shown.map((p) => (
           <span key={p.id} className={p.active ? "bot-phrase" : "bot-phrase off"}>
-            <button aria-pressed={p.active} title={p.active ? "Pausar" : "Activar"} onClick={() => run(api.updateBotPhrase(p.id, !p.active), p.active ? "Frase pausada" : "Frase activada")}>{p.phrase}</button>
+            <button aria-pressed={p.active} title={p.active ? "Pausar" : "Activar"} onClick={() => run(api.updateBotPhrase(p.id, !p.active), p.active ? "Frase pausada" : "Frase activada")}>{p.phrase}{p.scope && p.scope !== "todos" && <em> · {p.scope}</em>}</button>
             <button aria-label={`Quitar ${p.phrase}`} onClick={() => run(api.deleteBotPhrase(p.id), "Frase quitada")}>×</button>
           </span>
         ))}
       </div>
       <form className="bot-add" onSubmit={add}>
         <input value={text} maxLength={300} placeholder="Nueva frase" aria-label="Nueva frase" onChange={(e) => { setText(e.target.value); setNote(null); }} />
+        <ScopeSelect value={scope} label="La frase vale para" onChange={setScope} />
         <button disabled={!text.trim()}>Agregar</button>
       </form>
       <Status note={note} />
@@ -229,6 +247,7 @@ export function Phrases({ phrases, reload }: { phrases: BotPhrase[]; reload: () 
 
 export function Tester() {
   const [text, setText] = useState("");
+  const [kind, setKind] = useState<NumberKind | "">("");
   const [result, setResult] = useState<BotTestResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -236,7 +255,7 @@ export function Tester() {
     setBusy(true);
     setError("");
     try {
-      setResult(await api.testBot(text.split("\n").filter((m) => m.trim())));
+      setResult(await api.testBot(text.split("\n").filter((m) => m.trim()), kind || undefined));
     } catch (e) {
       setResult(null);
       setError(errText(e));
@@ -251,7 +270,14 @@ export function Tester() {
         <span className="muted small">Escribí como si fueras un cliente nuevo, un mensaje por línea. Es una simulación: no manda nada por WhatsApp ni toca conversaciones.</span>
       </div>
       <textarea rows={3} value={text} placeholder={"hola\nme pasas\nalias"} aria-label="Mensajes de prueba" onChange={(e) => setText(e.target.value)} />
-      <div className="actions"><button className="primary" disabled={busy || !text.trim()} onClick={test}>{busy ? "Probando…" : "Probar"}</button></div>
+      <div className="actions">
+        <button className="primary" disabled={busy || !text.trim()} onClick={test}>{busy ? "Probando…" : "Probar"}</button>
+        <select className="bot-scope" value={kind} aria-label="Le escribe a" onChange={(e) => setKind(e.target.value as NumberKind | "")}>
+          <option value="">Cualquier número</option>
+          <option value="publicidad">Un número de publicidad</option>
+          <option value="principal">Un número principal</option>
+        </select>
+      </div>
       {error && <div className="error">{error}</div>}
       {result && (
         <div className="bot-result" role="status">
@@ -272,15 +298,17 @@ export function Tester() {
 
 // ---------- registro ----------
 
-function Correct({ decision, faqs, onDone }: { decision: BotDecision; faqs: BotFaq[]; onDone: () => void }) {
+export function Correct({ text, faqs, onSave, onDone }: {
+  text: string; faqs: BotFaq[]; onSave: (intent: string, faqId: number | null) => Promise<unknown>; onDone: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState("");
   const [error, setError] = useState("");
-  if (!decision.text) return null; // audio, imagen: no hay frase para agregar
+  if (!text) return null; // audio, imagen: no hay frase para agregar
   if (!open) return <button className="small" onClick={() => setOpen(true)}>Corregir</button>;
   const save = () => {
     const [intent, faqId] = choice.split(":");
-    api.correctBotDecision(decision.id, intent, faqId ? Number(faqId) : null)
+    onSave(intent, faqId ? Number(faqId) : null)
       .then(() => { setOpen(false); onDone(); }).catch((e) => setError(errText(e)));
   };
   return (
@@ -331,7 +359,7 @@ export function Decisions({ faqs, onCorrected, onOpenChat }: { faqs: BotFaq[]; o
                   </td>
                   <td title={d.reason}>{SOURCE_LABEL[d.source] ?? d.source}</td>
                   <td className="time">{percent(d.confidence)}</td>
-                  <td><Correct decision={d} faqs={faqs} onDone={() => { load(); onCorrected(); }} /></td>
+                  <td><Correct text={d.text} faqs={faqs} onSave={(intent, faqId) => api.correctBotDecision(d.id, intent, faqId)} onDone={() => { load(); onCorrected(); }} /></td>
                 </tr>
               ))}
             </tbody>
@@ -343,7 +371,9 @@ export function Decisions({ faqs, onCorrected, onOpenChat }: { faqs: BotFaq[]; o
 }
 
 /** Todo lo que le enseña al bot a entender a los clientes. */
-export default function BotTraining({ aiEnabled, onOpenChat }: { aiEnabled: boolean; onOpenChat: (conversationId: number) => void }) {
+export default function BotTraining({ aiEnabled, learning, onOpenChat }: {
+  aiEnabled: boolean; learning: Omit<React.ComponentProps<typeof BotLearning>, "faqs" | "onChanged" | "onOpenChat">; onOpenChat: (conversationId: number) => void;
+}) {
   const [faqs, setFaqs] = useState<BotFaq[]>([]);
   const [phrases, setPhrases] = useState<BotPhrase[]>([]);
   const [error, setError] = useState("");
@@ -356,6 +386,7 @@ export default function BotTraining({ aiEnabled, onOpenChat }: { aiEnabled: bool
   return (
     <>
       {error && <div className="error">{error}</div>}
+      <BotLearning {...learning} faqs={faqs} onChanged={reload} onOpenChat={onOpenChat} />
       <Tester />
       <Instructions aiEnabled={aiEnabled} />
       <Faqs faqs={faqs} reload={loadFaqs} />

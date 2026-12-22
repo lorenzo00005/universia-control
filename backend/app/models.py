@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -31,6 +31,7 @@ class WhatsAppNumber(Base):
     provider: Mapped[str] = mapped_column(String(20), default="waha")  # waha | cloud_api (futuro)
     kind: Mapped[str] = mapped_column(String(20), default="principal")  # publicidad | principal
     bot_enabled: Mapped[bool] = mapped_column(default=False)
+    learning_enabled: Mapped[bool] = mapped_column(default=True)  # el modo aprendizaje observa este número
     status: Mapped[str] = mapped_column(String(30), default="STOPPED")
     status_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -104,6 +105,7 @@ class Conversation(Base):
 
 class Message(Base):
     __tablename__ = "messages"
+    __table_args__ = (Index("ix_messages_conversation_created", "conversation_id", "created_at"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"), index=True)
@@ -133,6 +135,12 @@ class BotSettings(Base):
     send_done: Mapped[bool] = mapped_column(default=True)  # avisar "listo" al marcar la venta
     burst_wait: Mapped[int | None] = mapped_column(default=None)  # segundos; vacío = BOT_BURST_WAIT
     instructions: Mapped[str] = mapped_column(Text, default="")  # contexto del negocio para la IA
+    # Modo aprendizaje
+    learning_enabled: Mapped[bool] = mapped_column(default=True)
+    learning_retention_days: Mapped[int] = mapped_column(default=90)
+    ready_percent: Mapped[int] = mapped_column(default=95)  # umbral de "listo para encender"
+    ready_conversations: Mapped[int] = mapped_column(default=200)
+    use_real_timing: Mapped[bool] = mapped_column(default=False)
 
 
 class BotInstructionVersion(Base):
@@ -150,11 +158,14 @@ class BotPhrase(Base):
     """Frase que identifica una intención. Se cargan solas la primera vez y se editan en el panel."""
 
     __tablename__ = "bot_phrases"
+    # La misma frase puede significar otra cosa en un número de publicidad y en uno principal
+    __table_args__ = (Index("uq_bot_phrases_normalized_scope", "normalized", "scope", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     intent: Mapped[str] = mapped_column(String(20), index=True)
     phrase: Mapped[str] = mapped_column(String(300))
-    normalized: Mapped[str] = mapped_column(String(300), unique=True)
+    normalized: Mapped[str] = mapped_column(String(300))
+    scope: Mapped[str] = mapped_column(String(12), default="todos")  # todos | publicidad | principal
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -168,6 +179,7 @@ class BotFaq(Base):
     title: Mapped[str] = mapped_column(String(120))
     examples: Mapped[list] = mapped_column(JSON, default=list)
     answer: Mapped[str] = mapped_column(Text)
+    scope: Mapped[str] = mapped_column(String(12), default="todos")  # todos | publicidad | principal
     active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -222,6 +234,119 @@ class BotOutbox(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
+class BotShadowQueue(Base):
+    """Ráfagas por observar. Va aparte para no tocar la conversación (bot_burst_from y bot_due_at son del bot)."""
+
+    __tablename__ = "bot_shadow_queue"
+
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"), primary_key=True)
+    first_message_id: Mapped[int] = mapped_column()
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class BotShadowLog(Base):
+    """Modo aprendizaje: qué entendió (o habría entendido) el bot en cada ráfaga. Textos ya enmascarados."""
+
+    __tablename__ = "bot_shadow_log"
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "first_message_id"),
+        Index("ix_bot_shadow_log_created_kind", "created_at", "number_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"), index=True)
+    number_id: Mapped[int] = mapped_column(ForeignKey("whatsapp_numbers.id"))
+    number_kind: Mapped[str] = mapped_column(String(20))  # copia: el tipo del número puede cambiar después
+    first_message_id: Mapped[int] = mapped_column()
+    last_message_id: Mapped[int] = mapped_column()
+    text: Mapped[str] = mapped_column(String(500), default="")
+    intent: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(10))  # regla | ia | nada | historial
+    faq_id: Mapped[int | None] = mapped_column(default=None)  # sin clave foránea: la pregunta se puede borrar
+    confidence: Mapped[float | None] = mapped_column(default=None)
+    would_reply: Mapped[str] = mapped_column(Text, default="")
+    mode: Mapped[str] = mapped_column(String(10))  # sombra | activo | historial
+    shift: Mapped[str | None] = mapped_column(String(40), default=None)
+    corrected_to: Mapped[str | None] = mapped_column(String(20), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # hora del último mensaje de la ráfaga
+
+
+class BotObservation(Base):
+    """Qué hizo el equipo después de cada ráfaga observada."""
+
+    __tablename__ = "bot_observations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    log_id: Mapped[int] = mapped_column(ForeignKey("bot_shadow_log.id", ondelete="CASCADE"), unique=True)
+    response: Mapped[str | None] = mapped_column(String(300), default=None)
+    operator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)  # None: desde el teléfono
+    seconds: Mapped[float | None] = mapped_column(default=None)
+    chars: Mapped[int | None] = mapped_column(default=None)
+    gave_alias: Mapped[bool] = mapped_column(default=False)
+    # El cliente no volvió a escribir antes de la respuesta: es la respuesta a esta ráfaga y no a una posterior
+    direct: Mapped[bool] = mapped_column(default=True)
+    result: Mapped[str] = mapped_column(String(15), index=True)  # coincide | desacuerdo | sin_respuesta
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BotSuggestion(Base):
+    """Mejora propuesta. No se aplica hasta que la aprueba un administrador."""
+
+    __tablename__ = "bot_suggestions"
+    __table_args__ = (UniqueConstraint("type", "scope", "key"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type: Mapped[str] = mapped_column(String(10))  # frase | faq
+    scope: Mapped[str] = mapped_column(String(12))  # todos | publicidad | principal
+    intent: Mapped[str] = mapped_column(String(20))
+    key: Mapped[str] = mapped_column(String(500))  # texto normalizado que la identifica: rechazada, no vuelve
+    content: Mapped[dict] = mapped_column(JSON, default=dict)  # {phrase} o {title, examples, answer}
+    support: Mapped[int] = mapped_column(default=0)  # conversaciones que la respaldan
+    examples: Mapped[list] = mapped_column(JSON, default=list)  # ids de bot_shadow_log
+    improved: Mapped[bool] = mapped_column(default=False)  # la redactó la IA: el recálculo no la pisa
+    merged_into: Mapped[int | None] = mapped_column(default=None)  # la IA la juntó con otra
+    status: Mapped[str] = mapped_column(String(10), default="pendiente", index=True)  # pendiente | aprobada | rechazada
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BotTimingStat(Base):
+    """Tiempos reales del equipo. La tarea de aprendizaje la rehace entera."""
+
+    __tablename__ = "bot_timing_stats"
+    __table_args__ = (UniqueConstraint("number_kind", "shift"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    number_kind: Mapped[str] = mapped_column(String(20))
+    shift: Mapped[str] = mapped_column(String(40))
+    seconds_p25: Mapped[float] = mapped_column()
+    seconds_p50: Mapped[float] = mapped_column()
+    seconds_p75: Mapped[float] = mapped_column()
+    cps_p25: Mapped[float | None] = mapped_column(default=None)  # caracteres por segundo
+    cps_p50: Mapped[float | None] = mapped_column(default=None)
+    cps_p75: Mapped[float | None] = mapped_column(default=None)
+    samples: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BotLearningJob(Base):
+    """Trabajo en segundo plano que pide el administrador. Uno por tipo; el avance queda guardado para reanudar."""
+
+    __tablename__ = "bot_learning_jobs"
+
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)  # historial | ia
+    status: Mapped[str] = mapped_column(String(10), default="corriendo")  # corriendo | pausado | terminado | error
+    days: Mapped[int] = mapped_column(default=90)
+    cursor: Mapped[int] = mapped_column(default=0)  # última conversación terminada
+    done: Mapped[int] = mapped_column(default=0)
+    total: Mapped[int] = mapped_column(default=0)
+    added: Mapped[int] = mapped_column(default=0)  # ráfagas anotadas o sugerencias mejoradas
+    error: Mapped[str | None] = mapped_column(String(300), default=None)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class ClickTrack(Base):

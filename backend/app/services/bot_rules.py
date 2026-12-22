@@ -172,6 +172,7 @@ class Phrase:
     words: tuple[str, ...]
     text: str
     faq_id: int | None = None
+    scoped: bool = False  # es solo para el tipo de número de esta conversación
 
     @property
     def strong(self) -> bool:
@@ -390,8 +391,10 @@ def analyze(
     if last_out and _offers_alias(last_out) and set(tokens.words) & _YES and set(tokens.words) <= _YES | FILLER:
         return Rule(PIDE_ALIAS, STRONG, "aceptó el alias que se le ofreció")
     exact = next((p for p in phrases if p.words == tokens.words), None)
-    if exact and (exact.intent != PIDE_ALIAS or exact.strong):
-        return Rule(exact.intent, EXACT, f"frase exacta «{exact.text}»", exact.faq_id, explicit=_explicit_phrase(exact))
+    # Una frase débil ("hola") cuenta como pedido si el administrador la aprobó para este tipo de número
+    if exact and (exact.intent != PIDE_ALIAS or exact.strong or exact.scoped):
+        explicit = _explicit_phrase(exact) and (exact.strong or not exact.scoped)
+        return Rule(exact.intent, EXACT, f"frase exacta «{exact.text}»", exact.faq_id, explicit=explicit)
 
     result = _by_rules(tokens, phrases, unrelated=bool(last_out) and not last_out_is_bot and not _offers_alias(last_out))
     if result is None and len(tokens.words) <= 4:

@@ -25,6 +25,7 @@ from app.schemas import (
 )
 from app.services import bot_brain
 from app.services.bot import DECISIONS_KEPT, bot_settings
+from app.services.bot_brain import SCOPE_ALL
 from app.services.bot_rules import FAQ, normalize
 
 router = APIRouter(prefix="/bot", tags=["bot"], dependencies=[Depends(require_admin)])
@@ -143,6 +144,7 @@ def _fill_faq(faq: BotFaq, data: BotFaqIn) -> None:
     if not title or not answer:
         raise _invalid("La pregunta frecuente necesita título y respuesta")
     faq.title, faq.answer, faq.active, faq.examples = title, answer, data.active, _clean_examples(data.examples)
+    faq.scope = data.scope or faq.scope or SCOPE_ALL
 
 
 @router.get("/faqs", response_model=list[BotFaqOut])
@@ -150,13 +152,18 @@ def list_faqs(db: Session = Depends(get_db)):
     return db.scalars(select(BotFaq).order_by(BotFaq.id)).all()
 
 
-@router.post("/faqs", response_model=BotFaqOut, status_code=status.HTTP_201_CREATED)
-def create_faq(data: BotFaqIn, db: Session = Depends(get_db)):
+def add_faq(db: Session, data: BotFaqIn) -> BotFaq:
     if (db.scalar(select(func.count()).select_from(BotFaq)) or 0) >= MAX_FAQS:
         raise _invalid(f"Hasta {MAX_FAQS} preguntas frecuentes")
     faq = BotFaq()
     _fill_faq(faq, data)
     db.add(faq)
+    return faq
+
+
+@router.post("/faqs", response_model=BotFaqOut, status_code=status.HTTP_201_CREATED)
+def create_faq(data: BotFaqIn, db: Session = Depends(get_db)):
+    faq = add_faq(db, data)
     db.commit()
     return faq
 
@@ -186,6 +193,29 @@ def _phrase_text(text: str) -> tuple[str, str]:
     return text, normalized[:MAX_PHRASE_CHARS]
 
 
+def set_phrase(db: Session, phrase: str, intent: str, scope: str) -> BotPhrase:
+    """La frase pasa a significar `intent` en ese alcance, sin cambiar lo que significa en los demás."""
+    text, normalized = _phrase_text(phrase)
+    rows = {row.scope: row for row in db.scalars(select(BotPhrase).where(BotPhrase.normalized == normalized))}
+    same, general = rows.get(scope), rows.get(SCOPE_ALL)
+    if scope != SCOPE_ALL and general and general.intent == intent and general.active:
+        if same:  # ya vale para todos: la particular sobra (o decía otra cosa)
+            db.delete(same)
+        return general
+    if same is None:
+        if (db.scalar(select(func.count()).select_from(BotPhrase)) or 0) >= MAX_PHRASES:
+            raise _invalid(f"Hasta {MAX_PHRASES} frases")
+        same = BotPhrase(phrase=text, normalized=normalized, scope=scope)
+        db.add(same)
+    same.intent, same.active = intent, True
+    if scope == SCOPE_ALL:
+        for other in rows.values():
+            if other is not same and other.intent == intent:
+                db.delete(other)
+    db.flush()
+    return same
+
+
 @router.get("/phrases", response_model=list[BotPhraseOut])
 def list_phrases(db: Session = Depends(get_db)):
     return db.scalars(select(BotPhrase).order_by(BotPhrase.intent, BotPhrase.id)).all()
@@ -193,14 +223,11 @@ def list_phrases(db: Session = Depends(get_db)):
 
 @router.post("/phrases", response_model=BotPhraseOut, status_code=status.HTTP_201_CREATED)
 def add_phrase(data: BotPhraseIn, db: Session = Depends(get_db)):
-    text, normalized = _phrase_text(data.phrase)
-    existing = db.scalar(select(BotPhrase).where(BotPhrase.normalized == normalized))
-    if existing:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"Esa frase ya está en {existing.intent}")
-    if (db.scalar(select(func.count()).select_from(BotPhrase)) or 0) >= MAX_PHRASES:
-        raise _invalid(f"Hasta {MAX_PHRASES} frases")
-    row = BotPhrase(intent=data.intent, phrase=text, normalized=normalized)
-    db.add(row)
+    _, normalized = _phrase_text(data.phrase)
+    for existing in db.scalars(select(BotPhrase).where(BotPhrase.normalized == normalized)):
+        if existing.scope == data.scope or (existing.scope == SCOPE_ALL and existing.intent == data.intent):
+            raise HTTPException(status.HTTP_409_CONFLICT, f"Esa frase ya está en {existing.intent}")
+    row = set_phrase(db, data.phrase, data.intent, data.scope)
     db.commit()
     return row
 
@@ -230,7 +257,7 @@ def test_bot(data: BotTestIn, db: Session = Depends(get_db)):
     if not any(m.strip() for m in data.messages):
         raise _invalid("Escribí al menos un mensaje")
     try:
-        return bot_brain.simulate(db, data.messages, now=utcnow())
+        return bot_brain.simulate(db, data.messages, now=utcnow(), number_kind=data.number_kind)
     finally:
         db.rollback()
 
@@ -258,6 +285,29 @@ def _decisions(db: Session, *where) -> list[BotDecisionOut]:
     ]
 
 
+def teach(db: Session, text: str, data: BotCorrectionIn, *, scope: str, seen_by: tuple[str, ...]) -> None:
+    """Suma el texto a la intención correcta. `seen_by`: alcances que ve esa conversación, para que nada le gane."""
+    text, normalized = _phrase_text(text)
+    rows = db.scalars(select(BotPhrase).where(BotPhrase.normalized == normalized, BotPhrase.scope.in_(seen_by))).all()
+    if data.intent == FAQ:
+        if data.faq_id is None:
+            raise _invalid("Elegí qué pregunta frecuente corresponde")
+        faq = _faq_or_404(db, data.faq_id)
+        faq.examples = _clean_examples([*faq.examples, text])
+        for row in rows:  # si no, seguiría ganando la intención anterior
+            db.delete(row)
+        return
+    for faq in db.scalars(select(BotFaq).where(BotFaq.scope.in_(seen_by))):
+        kept = [e for e in faq.examples if normalize(e) != normalized]
+        if len(kept) != len(faq.examples):
+            faq.examples = kept
+    for row in rows:
+        if row.scope != scope and row.scope != SCOPE_ALL:
+            db.delete(row)
+    db.flush()
+    set_phrase(db, text, data.intent, scope)
+
+
 @router.get("/decisions", response_model=list[BotDecisionOut])
 def list_decisions(db: Session = Depends(get_db)):
     return _decisions(db)
@@ -269,24 +319,8 @@ def correct_decision(decision_id: int, data: BotCorrectionIn, db: Session = Depe
     decision = db.get(BotDecision, decision_id)
     if decision is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ese registro ya no existe")
-    text, normalized = _phrase_text(decision.text)
-    existing = db.scalar(select(BotPhrase).where(BotPhrase.normalized == normalized))
-    if data.intent == FAQ:
-        if data.faq_id is None:
-            raise _invalid("Elegí qué pregunta frecuente corresponde")
-        faq = _faq_or_404(db, data.faq_id)
-        faq.examples = _clean_examples([*faq.examples, text])
-        if existing:  # si no, seguiría ganando la intención anterior
-            db.delete(existing)
-    else:
-        for faq in db.scalars(select(BotFaq)):
-            kept = [e for e in faq.examples if normalize(e) != normalized]
-            if len(kept) != len(faq.examples):
-                faq.examples = kept
-        if existing:
-            existing.intent, existing.active = data.intent, True
-        else:
-            db.add(BotPhrase(intent=data.intent, phrase=text, normalized=normalized))
+    kind = db.get(Conversation, decision.conversation_id).number.kind
+    teach(db, decision.text, data, scope=SCOPE_ALL, seen_by=(SCOPE_ALL, kind))
     decision.corrected_to = data.intent
     db.commit()
     return _decisions(db, BotDecision.id == decision_id)[0]

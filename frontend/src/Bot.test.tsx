@@ -37,6 +37,11 @@ const testResult = {
   faq_id: null, faq_title: null, replies: ["Hola! Cómo va?", "El alias es sol.tarde"], hand_off: null, receipt: false, note: "",
 };
 
+const learning = {
+  enabled: true, retention_days: 90, ready_percent: 95, ready_conversations: 200, use_real_timing: false, min_samples: 30, ai_enabled: false,
+  pending: 0, cards: [], timing: [], history: null, improve: null,
+};
+
 let calls: string[] = [];
 let socket: { onmessage?: (e: { data: string }) => void };
 class FakeSocket {
@@ -62,6 +67,7 @@ beforeEach(() => {
     if (path === "/bot/phrases") return reply(method === "GET" ? [phrase] : phrase);
     if (path.startsWith("/bot/phrases/")) return method === "DELETE" ? new Response(null, { status: 204 }) : reply(phrase);
     if (path === "/bot/test") return reply(testResult);
+    if (path.startsWith("/bot/learning?")) return reply(learning);
     if (path === "/bot/decisions") return reply([decision]);
     if (path === "/bot/decisions/5/correct") return reply({ ...decision, corrected_to: "pide_alias" });
     if (path === "/bot") return reply({ ...botState, ...(init?.body ? JSON.parse(String(init.body)) : {}) });

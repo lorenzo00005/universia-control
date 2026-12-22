@@ -14,7 +14,7 @@ from app.models import (
     utcnow,
 )
 from app.schemas import ConversationOut, MessageOut
-from app.services import bot
+from app.services import bot, bot_learning
 from app.services.attribution import attribute_conversation
 from app.services.media_store import clean_mimetype
 
@@ -234,6 +234,8 @@ def ingest_waha_event(db: Session, body: dict) -> dict | None:
         elif not own_echo:
             bot.operator_wrote(db, conversation)
         db.commit()
+        if not from_me:
+            bot_learning.note_incoming(conversation.id, message.id)
         db.refresh(conversation)
         return message_event(conversation, message)
 

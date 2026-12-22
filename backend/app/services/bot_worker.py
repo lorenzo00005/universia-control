@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import BotFaq, BotOutbox, Message, utcnow
-from app.services import bot, bot_templates as tpl
+from app.services import bot, bot_templates as tpl, bot_timing
 from app.services.bot_shifts import current_shift
 from app.services.hub import hub
 from app.services.ingest import message_event, record_message
@@ -37,9 +37,10 @@ def max_concurrent() -> int:
     return max(1, get_settings().bot_max_concurrent)
 
 
-def typing_seconds(text: str, rng: random.Random) -> float:
-    low, high = TYPING_LIMITS
-    return min(high, max(low, len(text) / rng.uniform(*CHARS_PER_SECOND)))
+def typing_seconds(text: str, rng: random.Random, speed: tuple[float, float] | None = None) -> float:
+    """`speed`: caracteres por segundo reales del equipo, si se están usando."""
+    low, high = bot_timing.TYPING_LIMITS if speed else TYPING_LIMITS
+    return min(high, max(low, len(text) / rng.uniform(*(speed or CHARS_PER_SECOND))))
 
 
 @dataclass
@@ -49,6 +50,7 @@ class Outgoing:
     chat_id: str
     body: str
     provider: MessagingProvider
+    speed: tuple[float, float] | None = None
 
 
 class BotWorker:
@@ -149,7 +151,7 @@ class BotWorker:
         if first:
             await self._optional(out, "send_seen")
         await self._optional(out, "start_typing")
-        await self.sleep(typing_seconds(out.body, self.rng))
+        await self.sleep(typing_seconds(out.body, self.rng, out.speed))
         await self._optional(out, "stop_typing")
         if not await self.run(self._begin_send, out):
             return
@@ -245,8 +247,12 @@ class BotWorker:
             item.body = template
             item.status = "typing"
             db.commit()
+            real = bot_timing.real_pace(db, number.kind, now)
             return (
-                Outgoing(item.id, number.session_name, conversation.contact.chat_id, template, self.provider_for(number)),
+                Outgoing(
+                    item.id, number.session_name, conversation.contact.chat_id, template, self.provider_for(number),
+                    real.speed if real else None,
+                ),
                 [],
             )
 

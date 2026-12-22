@@ -21,6 +21,7 @@ class UserOut(ORM):
 
 
 NumberKind = Literal["publicidad", "principal"]
+Scope = Literal["todos", "publicidad", "principal"]
 
 
 class NumberCreate(BaseModel):
@@ -36,6 +37,7 @@ class NumberOut(ORM):
     provider: str
     kind: NumberKind
     bot_enabled: bool
+    learning_enabled: bool = True
     status: str
     status_changed_at: datetime
 
@@ -43,6 +45,7 @@ class NumberOut(ORM):
 class NumberUpdate(BaseModel):
     kind: NumberKind | None = None
     bot_enabled: bool | None = None
+    learning_enabled: bool | None = None
 
 
 class StageCreate(BaseModel):
@@ -173,6 +176,7 @@ class BotFaqIn(BaseModel):
     examples: list[str] = Field(default_factory=list, max_length=200)
     answer: str = Field(min_length=1, max_length=2000)
     active: bool = True
+    scope: Scope | None = None  # vacío: queda el que tenía (o "todos")
 
 
 class BotFaqOut(ORM):
@@ -181,11 +185,13 @@ class BotFaqOut(ORM):
     examples: list[str]
     answer: str
     active: bool
+    scope: Scope
 
 
 class BotPhraseIn(BaseModel):
     intent: PhraseIntent
     phrase: str = Field(min_length=1, max_length=300)
+    scope: Scope = "todos"
 
 
 class BotPhraseUpdate(BaseModel):
@@ -197,10 +203,12 @@ class BotPhraseOut(ORM):
     intent: str
     phrase: str
     active: bool
+    scope: Scope
 
 
 class BotTestIn(BaseModel):
     messages: list[Annotated[str, Field(max_length=4000)]] = Field(min_length=1, max_length=20)
+    number_kind: NumberKind | None = None  # vacío: solo lo que vale para todos los números
 
 
 class BotTestOut(BaseModel):
@@ -234,6 +242,116 @@ class BotDecisionOut(BaseModel):
 class BotCorrectionIn(BaseModel):
     intent: PhraseIntent | Literal["faq"]
     faq_id: int | None = None
+
+
+# ---------- modo aprendizaje ----------
+
+
+class LearningUpdate(BaseModel):
+    enabled: bool | None = None
+    retention_days: int | None = Field(default=None, ge=1, le=730)
+    ready_percent: int | None = Field(default=None, ge=1, le=100)
+    ready_conversations: int | None = Field(default=None, ge=1, le=100_000)
+    use_real_timing: bool | None = None
+
+
+class LearningCard(BaseModel):
+    number_kind: NumberKind
+    observed: int  # conversaciones
+    agreement: float | None  # 0 a 1; None: todavía no hay con qué comparar
+    coverage: float | None  # de los alias que entregó el equipo, cuántos pedidos detectó el bot
+    precision: float | None  # de los pedidos que detectó el bot, en cuántos el equipo entregó el alias
+    unanswered: int  # ráfagas
+    ready: bool  # el umbral se mide sobre todo lo guardado, no sobre el período elegido
+    ready_agreement: float | None
+    ready_compared: int  # conversaciones con respuesta del equipo
+    progress: float
+
+
+class LearningTiming(ORM):
+    number_kind: NumberKind
+    shift: str
+    seconds_p25: float
+    seconds_p50: float
+    seconds_p75: float
+    cps_p25: float | None
+    cps_p50: float | None
+    cps_p75: float | None
+    samples: int
+
+
+class LearningJobOut(ORM):
+    status: str
+    days: int
+    done: int
+    total: int
+    added: int
+    error: str | None
+
+
+class LearningOut(BaseModel):
+    enabled: bool
+    retention_days: int
+    ready_percent: int
+    ready_conversations: int
+    use_real_timing: bool
+    min_samples: int
+    ai_enabled: bool
+    pending: int
+    cards: list[LearningCard]
+    timing: list[LearningTiming]
+    history: LearningJobOut | None
+    improve: LearningJobOut | None
+
+
+class SuggestionContent(BaseModel):
+    phrase: str | None = Field(default=None, max_length=300)
+    title: str | None = Field(default=None, max_length=120)
+    examples: list[str] | None = Field(default=None, max_length=200)
+    answer: str | None = Field(default=None, max_length=2000)
+
+
+class SuggestionOut(ORM):
+    id: int
+    type: str
+    scope: Scope
+    intent: str
+    content: SuggestionContent
+    support: int
+    improved: bool
+    created_at: datetime
+
+
+class SuggestionApprove(SuggestionContent):
+    """Lo que venga reemplaza a lo propuesto."""
+
+    scope: Scope | None = None
+
+
+class DisagreementOut(BaseModel):
+    id: int
+    conversation_id: int
+    contact: ContactOut
+    number_kind: NumberKind
+    text: str
+    intent: str
+    would_reply: str
+    response: str | None
+    gave_alias: bool
+    corrected_to: str | None
+    created_at: datetime
+
+
+class HistoryIn(BaseModel):
+    days: int = Field(default=90, ge=1, le=730)
+
+
+class ImprovePreview(BaseModel):
+    enabled: bool
+    model: str
+    groups: int
+    records: int
+    cost_usd: float | None  # None: no se conoce el precio del modelo
 
 
 class ClickIn(BaseModel):

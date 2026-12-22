@@ -317,6 +317,21 @@ In the *Bot* tab an administrator can also:
 | `BOT_MAX_CONCURRENT` | Chats it types in at the same time (default 3) |
 | `BOT_BURST_WAIT` | Seconds without new messages before answering (default 10; the value saved in the *Bot* tab wins) |
 
+### How the bot learns
+
+While people answer by hand, **learning mode** (*Bot* tab → *Aprendizaje*, on by default) watches: after each burst of messages it runs the same decision as the *try* box, writes down what the bot would have done, and compares it with what the team did in the next 6 hours. It never sends or queues a message, never changes a conversation and never raises an alert. Everything is kept apart for advertising and main numbers.
+
+- **Suggestions.** A message that made the team hand out the alias, but that the bot did not recognise, becomes a suggested phrase once 2 conversations have it; similar questions the team answered become a suggested frequently asked question after 3. **Nothing is applied until an administrator approves it** (editing it first if needed), for one type of number or for all. Rejected suggestions do not come back.
+- **Numbers.** Agreement with the team, coverage and precision of alias requests, and a "ready to turn on" mark (95% over 200 conversations by default). The mark is informative: it turns nothing on.
+- **Real timing.** With at least 30 samples for a type of number and shift, the bot can wait and type at the team's pace (off by default).
+- **History.** *Analizar historial* goes through past messages with rules only. It can be paused and resumed, and running it twice duplicates nothing.
+- **Privacy.** E-mails, phone numbers, CBU/CVU, aliases, passwords and any run of 6 or more digits are masked before saving. Names are not. Records are deleted after 90 days (editable) or with a button.
+- **AI.** With `ANTHROPIC_API_KEY` set, learning mode classifies what the rules miss with Claude, exactly as the live bot does, so it uses credit even while the bot is off. *Mejorar sugerencias con IA* only runs when pressed, shows the approximate cost first and sends at most 200 masked groups; it only rewrites drafts.
+
+**Load the team's aliases in the shift table first.** An alias is recognised if it is in that table, is a CBU/CVU, or is three words separated by dots; with any other alias missing, the comparison is wrong. After loading them, use *Borrar datos de aprendizaje* and analyse the history again.
+
+When it answers, the bot only looks at the current message, the last 5 messages and the approved lists. It does not search the history.
+
 ## Automatic link per landing (USB mode)
 
 The CRM gives every landing its own public link, `https://<route>.<your-net>.ts.net`, with no script to run. The `landing-links` service (`docker-compose.usb.yml`, script `usb/landing-links-agent.sh`) asks the backend for the list of landings every 10 seconds, keeps one Tailscale Funnel node per landing pointed at the landings-only nginx (`frontend:8080`), and removes the node when the landing is deleted or its route changes. On that link the root shows that landing and nothing else exists (no login, no panel, no other landing). The CRM itself stays on its own link.
@@ -410,6 +425,7 @@ Interactive documentation at `http://localhost:8000/docs` (local only; it is not
 | `GET/PATCH /bot` · `PUT /bot/shifts` (admin) | Bot settings, queue and alias shifts |
 | `/bot/instructions` · `/bot/faqs` · `/bot/phrases` · `/bot/decisions` (admin) | What the bot knows and what it understood |
 | `POST /bot/test` (admin) | Simulate a customer's messages; sends and saves nothing |
+| `/bot/learning` · `/suggestions` · `/disagreements` · `/history` · `/improve` (admin) | Learning mode: statistics, suggestions to approve, history analysis |
 | `GET/POST /stages` | Pipeline stages |
 | `GET /users` | Operators |
 | `POST /webhooks/waha/{secret}` · `GET /webhooks/recent` | WAHA event intake and diagnostics |
