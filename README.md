@@ -290,15 +290,24 @@ The Cloudflare quick tunnel is only a random-link fallback for landings.
 
 A small bot that answers **new** WhatsApp chats, types like a person and hands the chat to an administrator when it gets complicated. **It never confirms a payment.** It is off by default: an administrator turns it on in the *Bot* tab, globally and then per number.
 
-- **Asks for the alias** → a short greeting and, in a second message, the alias of the current shift. The shift table (morning, afternoon, night) is edited in the *Bot* tab; the chat header shows which alias was given, when and for which shift.
-- **Sends an image or PDF, or says "ya pagué"** → a short "let me check" and the chat is tagged *Comprobante* and *Necesita humano*. A person reviews it and marks the sale as usual; the bot then says "listo" (can be turned off).
+- **Waits for the customer to finish.** Several messages in a row ("hola" / "me pasas" / "alias") are read together after 10 seconds without a new one (editable in the *Bot* tab), and get one answer.
+- **Asks for the alias**, however it is written (typos, no accents, "cbu", "a dónde transfiero", "quiero cargar") → a short greeting and, in a second message, the alias of the current shift. The shift table (morning, afternoon, night) is edited in the *Bot* tab; the chat header shows which alias was given, when and for which shift. It is not repeated within 10 minutes unless the customer clearly asks again.
+- **Asks a frequently asked question** → the answer saved in the *Bot* tab, word for word.
+- **Sends an image or PDF after getting the alias, or says "ya pagué"** → a short "let me check" and the chat is tagged *Comprobante* and *Necesita humano*. A person reviews it and marks the sale as usual; the bot then says "listo" (can be turned off).
+- **Sends an audio, a sticker, a location, a contact, or an image before getting the alias** → the chat goes to a person.
 - **Two messages in a row it does not understand, a complaint or any other question** → the bot switches off in that chat and tags it *Necesita humano*.
 - **An operator writes**, from the panel or from the phone → the bot switches off in that chat and whatever it had queued is cancelled. *Reactivar bot* turns it back on.
 - Groups, statuses and chats that existed before the bot was installed are ignored.
 
 Replies go through a queue in the database (`bot_outbox`), so a restart does not lose them. Before each reply it waits a random time, marks the chat as seen and shows "typing…" in proportion to the length. If a send fails it is not retried (WhatsApp may have delivered it anyway): the chat goes to a person. The worker runs inside the backend process, so keep a single backend instance.
 
-Messages are understood with rules. If `ANTHROPIC_API_KEY` is set, what the rules do not match is classified by Claude, which receives that message's text (first 500 characters) and can only return one label from a fixed list; its text is never sent to the customer.
+Messages are understood with rules first: the phrases of each intent are a table you can edit in the *Bot* tab. If `ANTHROPIC_API_KEY` is set, what the rules do not match is classified by Claude, which receives the customer's last 5 messages (first 500 characters of each), your business instructions and the list of frequently asked questions. It can only return an intent from a fixed list and the id of a question; anything else, or a confidence below 0.6, counts as "not understood". Its text is never sent to the customer.
+
+In the *Bot* tab an administrator can also:
+
+- write the **business instructions** (up to 20,000 characters, or load a `.txt`/`.md`), with the last 20 versions to restore. They are sent with every AI query, so longer text costs more;
+- **try** messages as if they were a customer: it shows what the bot understood and what it would answer, without sending or saving anything;
+- see the **last 100 decisions** and correct them, which adds the message to the phrases of the right intent.
 
 | Variable | Purpose |
 |---|---|
@@ -306,6 +315,7 @@ Messages are understood with rules. If `ANTHROPIC_API_KEY` is set, what the rule
 | `BOT_MODEL` | Model used to classify (default `claude-haiku-5-5`) |
 | `BOT_TIMEZONE` | Time zone of the shifts (default `America/Argentina/Buenos_Aires`) |
 | `BOT_MAX_CONCURRENT` | Chats it types in at the same time (default 3) |
+| `BOT_BURST_WAIT` | Seconds without new messages before answering (default 10; the value saved in the *Bot* tab wins) |
 
 ## Automatic link per landing (USB mode)
 
@@ -398,6 +408,8 @@ Interactive documentation at `http://localhost:8000/docs` (local only; it is not
 | `GET /conversations` · `GET/POST /conversations/{id}/messages` · `PATCH /conversations/{id}` · `POST /conversations/{id}/read` | Inbox |
 | `POST /conversations/{id}/bot/reactivate` · `POST /conversations/{id}/attended` | Turn the bot back on in a chat · clear its attention tags |
 | `GET/PATCH /bot` · `PUT /bot/shifts` (admin) | Bot settings, queue and alias shifts |
+| `/bot/instructions` · `/bot/faqs` · `/bot/phrases` · `/bot/decisions` (admin) | What the bot knows and what it understood |
+| `POST /bot/test` (admin) | Simulate a customer's messages; sends and saves nothing |
 | `GET/POST /stages` | Pipeline stages |
 | `GET /users` | Operators |
 | `POST /webhooks/waha/{secret}` · `GET /webhooks/recent` | WAHA event intake and diagnostics |

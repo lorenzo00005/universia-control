@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     bot_model: str = "claude-haiku-5-5"
     bot_timezone: str = "America/Argentina/Buenos_Aires"
     bot_max_concurrent: int = 3  # chats en los que "escribe" a la vez
+    bot_burst_wait: int = 10  # segundos sin mensajes nuevos antes de analizar (se puede cambiar en el panel)
     bot_worker_enabled: bool = True  # los tests lo apagan
     # Dirección pública del CRM para armar los links de las landings (vacío: la del navegador)
     landing_public_url: str = ""

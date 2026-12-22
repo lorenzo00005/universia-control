@@ -2,30 +2,18 @@ import hmac
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, status
-from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
 from app.deps import require_admin
 from app.models import User
-from app.services import bot, media_store, webhook_log
+from app.services import media_store, webhook_log
 from app.services.hub import hub
 from app.services.ingest import ingest_waha_event
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 log = logging.getLogger("uvicorn.error")
-
-
-async def _run_bot(message_id: int) -> None:
-    """Después de responderle a WAHA: la clasificación con IA puede tardar unos segundos."""
-    try:
-        events = await run_in_threadpool(bot.handle_incoming, message_id)
-    except Exception:
-        log.exception("Bot: error procesando el mensaje %s", message_id)
-        return
-    for event in events:
-        await hub.broadcast(event)
 
 
 @router.post("/waha/{secret}", status_code=status.HTTP_200_OK)
@@ -55,8 +43,6 @@ def waha_webhook(
         background.add_task(media_store.download, *job)  # antes de que WAHA borre su copia
     if event:
         background.add_task(hub.broadcast, event)
-        if event["type"] == "message" and event["message"]["direction"] == "in":
-            background.add_task(_run_bot, event["message"]["id"])
     return {"ok": True}
 
 

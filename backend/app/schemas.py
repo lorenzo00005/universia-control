@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -121,6 +121,7 @@ class BotShiftIn(ORM):
 class BotUpdate(BaseModel):
     enabled: bool | None = None
     send_done: bool | None = None
+    burst_wait: int | None = Field(default=None, ge=0, le=120)
 
 
 class BotQueueItem(BaseModel):
@@ -136,6 +137,7 @@ class BotQueueItem(BaseModel):
 class BotOut(BaseModel):
     enabled: bool
     send_done: bool
+    burst_wait: int
     max_concurrent: int
     timezone: str
     ai_enabled: bool
@@ -143,6 +145,95 @@ class BotOut(BaseModel):
     shifts: list[BotShiftIn]
     current_shift: str | None
     queue: list[BotQueueItem]
+
+
+PhraseIntent = Literal["pide_alias", "comprobante", "saludo", "agradecimiento", "otra_cosa", "reclamo"]
+
+
+class BotInstructionsIn(BaseModel):
+    text: str
+
+
+class BotVersionOut(BaseModel):
+    id: int
+    created_at: datetime
+    author: str | None
+    chars: int
+    preview: str
+
+
+class BotInstructionsOut(BaseModel):
+    text: str
+    max_chars: int
+    versions: list[BotVersionOut]
+
+
+class BotFaqIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    examples: list[str] = Field(default_factory=list, max_length=200)
+    answer: str = Field(min_length=1, max_length=2000)
+    active: bool = True
+
+
+class BotFaqOut(ORM):
+    id: int
+    title: str
+    examples: list[str]
+    answer: str
+    active: bool
+
+
+class BotPhraseIn(BaseModel):
+    intent: PhraseIntent
+    phrase: str = Field(min_length=1, max_length=300)
+
+
+class BotPhraseUpdate(BaseModel):
+    active: bool
+
+
+class BotPhraseOut(ORM):
+    id: int
+    intent: str
+    phrase: str
+    active: bool
+
+
+class BotTestIn(BaseModel):
+    messages: list[Annotated[str, Field(max_length=4000)]] = Field(min_length=1, max_length=20)
+
+
+class BotTestOut(BaseModel):
+    normalized: str
+    intent: str
+    source: str
+    confidence: float | None
+    reason: str
+    faq_id: int | None
+    faq_title: str | None
+    replies: list[str]
+    hand_off: str | None
+    receipt: bool
+    note: str
+
+
+class BotDecisionOut(BaseModel):
+    id: int
+    conversation_id: int
+    contact: ContactOut
+    text: str
+    intent: str
+    source: str
+    confidence: float | None
+    reason: str
+    faq_title: str | None
+    corrected_to: str | None
+    created_at: datetime
+
+
+class BotCorrectionIn(BaseModel):
+    intent: PhraseIntent | Literal["faq"]
+    faq_id: int | None = None
 
 
 class ClickIn(BaseModel):

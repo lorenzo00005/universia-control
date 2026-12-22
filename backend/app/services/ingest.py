@@ -81,6 +81,25 @@ def get_or_create_conversation(
     return conversation
 
 
+_RAW_KINDS = {
+    "locationMessage": "location", "liveLocationMessage": "location", "contactMessage": "contact",
+    "contactsArrayMessage": "contact", "stickerMessage": "sticker", "audioMessage": "audio",
+}
+
+
+def special_kind(payload: dict) -> str | None:
+    """Ubicación, contacto, sticker o audio: WAHA no los distingue con el tipo de archivo (o no llega a informarlo)."""
+    if payload.get("location"):
+        return "location"
+    if payload.get("vCards"):
+        return "contact"
+    raw = payload.get("_data")
+    content = (raw.get("Message") or raw.get("message")) if isinstance(raw, dict) else None
+    if isinstance(content, dict):  # solo el primer nivel: adentro puede haber un mensaje citado
+        return next((kind for key, kind in _RAW_KINDS.items() if content.get(key)), None)
+    return None
+
+
 def media_label(mimetype: str | None) -> str:
     kind = (mimetype or "").split("/")[0]
     return {"image": "[imagen]", "video": "[video]", "audio": "[audio]"}.get(kind, "[archivo]")
@@ -98,6 +117,7 @@ def record_message(
     sent_by: int | None = None,
     media_mimetype: str | None = None,
     is_bot: bool = False,
+    kind: str | None = None,
 ) -> tuple[Message, bool]:
     """Devuelve (mensaje, es_nuevo). Deduplica por external_id."""
     if external_id:
@@ -114,6 +134,7 @@ def record_message(
         media_mimetype=media_mimetype,
         sent_by=sent_by,
         is_bot=is_bot,
+        kind=kind,
         created_at=created_at,
     )
     db.add(message)
@@ -187,8 +208,8 @@ def ingest_waha_event(db: Session, body: dict) -> dict | None:
             datetime.fromtimestamp(ts, tz=timezone.utc) if isinstance(ts, (int, float)) else utcnow()
         )
         body_text = payload.get("body") or ""
-        if from_me:
-            bot.lock_conversation(db, conversation.id)  # el worker puede estar guardando este mismo mensaje
+        db.flush()
+        bot.lock_conversation(db, conversation.id)  # el worker puede estar guardando o analizando esta conversación
         # Eco de un mensaje del bot; cualquier otro saliente lo escribió una persona (panel o teléfono)
         own_echo = from_me and bot.is_own_echo(db, conversation, body_text)
         message, is_new = record_message(
@@ -201,6 +222,7 @@ def ingest_waha_event(db: Session, body: dict) -> dict | None:
             has_media=bool(payload.get("hasMedia")),
             media_mimetype=clean_mimetype((payload.get("media") or {}).get("mimetype")),
             created_at=created_at,
+            kind=special_kind(payload),
         )
         if not is_new:
             return None
@@ -208,6 +230,7 @@ def ingest_waha_event(db: Session, body: dict) -> dict | None:
             conversation.ctwa_clid = find_key(raw, "ctwaClid")
         if not from_me:
             attribute_conversation(db, conversation, body_text)
+            bot.note_incoming(db, conversation, message)  # lo analiza el worker cuando termine la ráfaga
         elif not own_echo:
             bot.operator_wrote(db, conversation)
         db.commit()

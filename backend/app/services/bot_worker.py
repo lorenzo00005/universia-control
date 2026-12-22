@@ -1,4 +1,5 @@
-"""Manda la cola del bot (bot_outbox) como lo haría una persona: espera, visto, "escribiendo" y envío.
+"""Analiza las ráfagas de mensajes cuando el cliente deja de escribir y manda la cola del bot (bot_outbox)
+como lo haría una persona: espera, visto, "escribiendo" y envío.
 
 Corre dentro del proceso de FastAPI. La cola vive en la base, así que un reinicio no pierde mensajes.
 """
@@ -14,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import BotOutbox, Message, utcnow
+from app.models import BotFaq, BotOutbox, Message, utcnow
 from app.services import bot, bot_templates as tpl
 from app.services.bot_shifts import current_shift
 from app.services.hub import hub
@@ -28,6 +29,7 @@ PAUSE_BETWEEN = (2, 6)
 CHARS_PER_SECOND = (5, 8)
 TYPING_LIMITS = (1.5, 12.0)
 RETRY_DISCONNECTED = timedelta(seconds=30)
+MAX_THINKING = 4  # ráfagas que se analizan a la vez (la IA puede tardar unos segundos)
 MAX_WAIT = timedelta(minutes=45)  # una respuesta más vieja que esto ya no tiene sentido
 
 
@@ -67,6 +69,7 @@ class BotWorker:
         self.clock, self.sleep, self.rng = clock, sleep, rng
         self.provider_for, self.broadcast, self.run = provider_for, broadcast, run
         self.active: dict[int, asyncio.Task] = {}
+        self.thinking: dict[int, asyncio.Task] = {}
         self.unsupported: set[str] = set()  # funciones que esta versión de WAHA no tiene
 
     # ---------- ciclo principal ----------
@@ -87,13 +90,17 @@ class BotWorker:
             await self._stop()
 
     async def _stop(self) -> None:
-        tasks = list(self.active.values())
+        tasks = [*self.active.values(), *self.thinking.values()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def tick(self) -> None:
-        """Arranca los chats a los que ya les toca, sin pasar el máximo simultáneo."""
+        """Analiza las ráfagas terminadas y arranca los chats a los que ya les toca, sin pasar el máximo simultáneo."""
+        for conversation_id in await self.run(self._bursts, list(self.thinking), MAX_THINKING - len(self.thinking)):
+            task = asyncio.create_task(self._think(conversation_id))
+            self.thinking[conversation_id] = task
+            task.add_done_callback(lambda _, cid=conversation_id: self.thinking.pop(cid, None))
         free = self.limit - len(self.active)
         if free <= 0:
             return
@@ -101,6 +108,18 @@ class BotWorker:
             task = asyncio.create_task(self._chat(conversation_id))
             self.active[conversation_id] = task
             task.add_done_callback(lambda _, cid=conversation_id: self.active.pop(cid, None))
+
+    async def _think(self, conversation_id: int) -> None:
+        try:
+            events = await self.run(self._understand, conversation_id)
+        except Exception:
+            log.exception("Bot: error analizando la conversación %s", conversation_id)
+            try:
+                events = await self.run(bot.give_up_burst, conversation_id)
+            except Exception:
+                log.exception("Bot: no se pudo derivar la conversación %s", conversation_id)
+                return
+        await self._emit(events)
 
     async def _chat(self, conversation_id: int) -> None:
         """Manda todo lo que esté listo para una conversación, un mensaje atrás del otro."""
@@ -156,6 +175,15 @@ class BotWorker:
 
     # ---------- base de datos (en un hilo) ----------
 
+    def _bursts(self, busy: list[int], limit: int) -> list[int]:
+        if limit <= 0:
+            return []
+        with SessionLocal() as db:
+            return bot.due_bursts(db, self.clock(), busy, limit)
+
+    def _understand(self, conversation_id: int) -> list[dict]:
+        return bot.handle_burst(conversation_id, now=self.clock(), rng=self.rng)
+
     def _due(self, busy: list[int], limit: int, only: int | None = None) -> list[int]:
         """Conversaciones cuyo próximo mensaje ya tiene que salir. El orden dentro del chat se respeta."""
         with SessionLocal() as db:
@@ -197,7 +225,15 @@ class BotWorker:
                 db.commit()
                 return None, []
 
-            template = tpl.TEMPLATES[item.kind][item.variant % len(tpl.TEMPLATES[item.kind])]
+            if item.kind == tpl.FAQ:  # sale tal cual está guardada en este momento
+                faq = db.get(BotFaq, item.faq_id)
+                if faq is None or not faq.active:
+                    events = bot.hand_off(db, conversation, "la pregunta frecuente ya no está activa")
+                    db.commit()
+                    return None, events
+                template = faq.answer
+            else:
+                template = tpl.TEMPLATES[item.kind][item.variant % len(tpl.TEMPLATES[item.kind])]
             if item.kind == tpl.ALIAS:  # el del turno en que sale, no el de cuando se encoló
                 shift = current_shift(db, now)
                 if shift is None or not shift.alias.strip():

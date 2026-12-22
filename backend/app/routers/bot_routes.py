@@ -8,7 +8,7 @@ from app.db import get_db
 from app.deps import require_admin
 from app.models import BotOutbox, BotShift, Conversation, utcnow
 from app.schemas import BotOut, BotQueueItem, BotShiftIn, BotUpdate, ContactOut
-from app.services.bot import bot_settings
+from app.services.bot import bot_settings, burst_wait
 from app.services.bot_shifts import bot_zone, covers, current_shift
 from app.services.bot_worker import max_concurrent
 
@@ -31,6 +31,7 @@ def get_bot(db: Session = Depends(get_db)):
     return BotOut(
         enabled=config.enabled,
         send_done=config.send_done,
+        burst_wait=burst_wait(config),
         max_concurrent=max_concurrent(),
         timezone=bot_zone().key,
         ai_enabled=bool(settings.anthropic_api_key.strip()),

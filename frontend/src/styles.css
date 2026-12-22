@@ -165,6 +165,29 @@ main { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minm
 .bot-table td { padding: 5px 8px 5px 0; }
 .bot-table tr.now td:first-child { font-weight: 650; color: var(--signal-ink); }
 .bot-scroll { overflow-x: auto; }
+.bot-page textarea { width: 100%; font: inherit; background: var(--surface); color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; resize: vertical; line-height: 1.45; }
+.bot-page textarea:focus { outline: none; border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-tint); }
+.bot-page .check .bot-seconds { width: 76px; height: auto; padding: 6px 8px; }
+.bot-page summary { cursor: pointer; font-size: 14px; font-weight: 550; }
+.bot-page button.small { padding: 5px 10px; }
+.bot-versions { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; max-height: 320px; overflow: auto; }
+.bot-versions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.bot-versions li > span:first-child { min-width: 0; }
+.bot-cut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-faqs { min-width: 780px; } .bot-faqs td { vertical-align: top; } .bot-faqs td.check { display: table-cell !important; padding-top: 14px; }
+.bot-row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bot-row-actions select { width: auto; max-width: 220px; padding: 5px 8px; font-size: 13px; }
+.bot-phrases { display: flex; flex-wrap: wrap; gap: 6px; max-height: 260px; overflow: auto; }
+.bot-phrase { display: inline-flex; background: var(--signal-tint); color: var(--signal-ink); border-radius: 99px; font-size: 13px; }
+.bot-phrase button { border: 0; background: transparent; color: inherit; padding: 4px 4px 4px 11px; font-weight: 500; }
+.bot-phrase button:last-child { padding: 4px 10px 4px 4px; }
+.bot-phrase.off { background: var(--well); color: var(--muted); } .bot-phrase.off button:first-child { text-decoration: line-through; }
+.bot-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.bot-result { display: grid; gap: 8px; padding: 14px; border-radius: 12px; background: var(--paper); }
+.bot-result dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 14px; }
+.bot-result dt { color: var(--muted); } .bot-result dd { margin: 0; overflow-wrap: anywhere; } .bot-result p { margin: 0; }
+.bot-log { max-height: 460px; overflow: auto; } .bot-log td { vertical-align: top; }
+.bot-message { min-width: 180px; max-width: 320px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .number-section { margin-top: 26px; }
 .number-section .grid { margin-top: 10px; }
 .kind-select { display: grid; gap: 4px; color: var(--muted); }

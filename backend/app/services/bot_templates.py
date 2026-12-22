@@ -5,6 +5,7 @@ ALIAS = "alias"
 REVISAR = "revisar"
 NO_ENTENDI = "no_entendi"
 LISTO = "listo"
+FAQ = "faq"  # sin plantilla: sale la respuesta guardada, tal cual
 
 TEMPLATES: dict[str, list[str]] = {
     SALUDO: [

@@ -1,41 +1,42 @@
 """Bot de atención: decide qué responder y cuándo le pasa la conversación a una persona.
 
-Acá solo se encolan respuestas (tabla bot_outbox); las manda services/bot_worker.py con demoras humanas.
+Cada mensaje entrante solo anota cuándo hay que analizar la ráfaga (note_incoming); el worker llama a
+handle_burst cuando el cliente dejó de escribir. Acá se encolan respuestas (tabla bot_outbox); las manda
+services/bot_worker.py con demoras humanas. Qué se entendió y qué se contesta lo decide services/bot_brain.py.
 """
 import random
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import SessionLocal
 from app.models import (
+    BotDecision,
     BotOutbox,
     BotSettings,
     Conversation,
-    ConversationAttribution,
     Message,
     PipelineStage,
     utcnow,
 )
 from app.schemas import ConversationOut
-from app.services import bot_ai, bot_rules, bot_templates as tpl
+from app.services import bot_brain, bot_rules, bot_templates as tpl
+from app.services.bot_brain import as_utc
 from app.services.bot_shifts import current_shift
 
-MAX_MISSES = 2
 REPLY_DELAY = (8, 45)  # segundos antes de empezar a escribir
 RECEIPT_DELAY = (20, 90)
 QUEUE_DELAY = (4, 6)  # se suma por cada mensaje que ya espera en la cola
 MAX_MESSAGE_AGE = timedelta(minutes=15)  # historial sincronizado o entregas atrasadas: no se contestan
 GREETING_GAP = timedelta(hours=6)
 DONE_GAP = timedelta(minutes=10)
+MAX_BURST = 20  # mensajes de una ráfaga que se analizan juntos
+DECISIONS_KEPT = 100
 WAITING = ("pending", "typing")  # todavía se pueden cancelar
 CHAT_DOMAINS = ("@c.us", "@lid", "@s.whatsapp.net")  # solo chats individuales
-
-
-def as_utc(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)  # SQLite no guarda la zona
 
 
 def bot_settings(db: Session) -> BotSettings:
@@ -45,6 +46,10 @@ def bot_settings(db: Session) -> BotSettings:
         db.add(row)
         db.flush()
     return row
+
+
+def burst_wait(config: BotSettings) -> int:
+    return config.burst_wait if config.burst_wait is not None else max(0, get_settings().bot_burst_wait)
 
 
 def lock_conversation(db: Session, conversation_id: int) -> Conversation | None:
@@ -96,6 +101,8 @@ def _has_item(db: Session, conversation: Conversation, kind: str | None = None, 
 
 
 def _pick_variant(db: Session, conversation: Conversation, kind: str, rng: random.Random) -> int:
+    if kind not in tpl.TEMPLATES:
+        return 0
     last = db.scalar(
         select(BotOutbox.variant)
         .where(BotOutbox.conversation_id == conversation.id, BotOutbox.kind == kind)
@@ -113,6 +120,7 @@ def enqueue(
     now: datetime,
     rng: random.Random,
     delay: tuple[int, int] = REPLY_DELAY,
+    faq_id: int | None = None,
 ) -> None:
     """Agrega una respuesta (uno o más mensajes seguidos) a la cola."""
     waiting = db.scalar(select(func.count()).select_from(BotOutbox).where(BotOutbox.status.in_(WAITING))) or 0
@@ -123,6 +131,7 @@ def enqueue(
             BotOutbox(
                 conversation_id=conversation.id,
                 kind=kind,
+                faq_id=faq_id if kind == tpl.FAQ else None,
                 variant=_pick_variant(db, conversation, kind, rng),
                 not_before=now + timedelta(seconds=seconds),
                 after_message_id=last_message,
@@ -154,6 +163,7 @@ def operator_wrote_since(db: Session, item: BotOutbox) -> bool:
 def hand_off(db: Session, conversation: Conversation, reason: str) -> list[dict]:
     """Apaga el bot en la conversación y pide una persona."""
     conversation.bot_active = False
+    clear_burst(conversation)
     cancel_pending(db, conversation, reason)
     return flag_human(conversation)
 
@@ -168,6 +178,7 @@ def operator_wrote(db: Session, conversation: Conversation) -> None:
     """Un operador tomó la conversación (desde el panel o desde el teléfono)."""
     conversation.bot_active = False
     conversation.needs_human = False
+    clear_burst(conversation)
     cancel_pending(db, conversation, "escribió un operador")
 
 
@@ -175,6 +186,7 @@ def reactivate(db: Session, conversation: Conversation) -> None:
     conversation.bot_active = True
     conversation.bot_misses = 0
     conversation.needs_human = False
+    clear_burst(conversation)
 
 
 def clear_attention(db: Session, conversation: Conversation) -> None:
@@ -217,97 +229,122 @@ def is_own_echo(db: Session, conversation: Conversation, body: str) -> bool:
 # ---------- mensajes entrantes ----------
 
 
-def _is_receipt_file(message: Message) -> bool:
-    mime = message.media_mimetype
-    if mime is None:
-        return True  # WAHA no informó el tipo: que lo mire una persona
-    return mime == "application/pdf" or (mime.startswith("image/") and mime != "image/webp")
+def clear_burst(conversation: Conversation) -> None:
+    conversation.bot_burst_from = conversation.bot_due_at = None
 
 
-def _detect(db: Session, message: Message, classify: Callable[[str], str]) -> str | None:
-    """Intención del mensaje, o None si no hay nada que contestar."""
-    if message.has_media:
-        if message.media_mimetype == "image/webp":
-            return None  # sticker
-        return bot_rules.COMPROBANTE if _is_receipt_file(message) else bot_rules.OTRA_COSA
-    if not message.body.strip():
-        return None  # reacciones, llamadas y eventos sin texto
-    intent = bot_rules.classify_rules(message.body)
-    if intent is not None:
-        return intent
-    first = db.scalar(select(func.min(Message.id)).where(Message.conversation_id == message.conversation_id))
-    if message.id == first and db.scalar(
-        select(ConversationAttribution.id).where(ConversationAttribution.conversation_id == message.conversation_id)
-    ):
-        return bot_rules.SALUDO  # texto armado por la landing
-    return classify(message.body)
+def note_incoming(db: Session, conversation: Conversation, message: Message, *, now: datetime | None = None) -> None:
+    """Mensaje recién guardado (con la conversación bloqueada): cada uno vuelve a empezar la espera de la ráfaga."""
+    now = now or utcnow()
+    if now - as_utc(message.created_at) > MAX_MESSAGE_AGE or not is_enabled(db, conversation):
+        return
+    if bot_brain.message_kind(message) == bot_brain.EMPTY:
+        return
+    if conversation.bot_due_at is None or conversation.bot_burst_from is None:
+        conversation.bot_burst_from = message.id
+    conversation.bot_due_at = now + timedelta(seconds=burst_wait(bot_settings(db)))
 
 
-def handle_incoming(
-    message_id: int,
-    *,
-    now: datetime | None = None,
-    rng: random.Random = random,
-    classify: Callable[[str], str] | None = None,
+def due_bursts(db: Session, now: datetime, busy: list[int], limit: int) -> list[int]:
+    """Conversaciones en las que el cliente ya dejó de escribir."""
+    query = select(Conversation.id).where(Conversation.bot_due_at <= now).order_by(Conversation.bot_due_at)
+    if busy:
+        query = query.where(Conversation.id.not_in(busy))
+    return list(db.scalars(query.limit(limit)))
+
+
+def handle_burst(
+    conversation_id: int, *, now: datetime | None = None, rng: random.Random = random, classify: Callable | None = None
 ) -> list[dict]:
-    """Procesa un mensaje recién guardado. Devuelve los eventos para el panel."""
+    """Analiza juntos los mensajes de la ráfaga y encola la respuesta. Devuelve los eventos para el panel."""
     now = now or utcnow()
     with SessionLocal() as db:
-        message = db.get(Message, message_id)
-        if message is None or message.direction != "in" or now - as_utc(message.created_at) > MAX_MESSAGE_AGE:
+        conversation = db.get(Conversation, conversation_id)
+        if conversation is None or conversation.bot_due_at is None or as_utc(conversation.bot_due_at) > now:
             return []
-        if not is_enabled(db, message.conversation):
-            return []
-        intent = _detect(db, message, classify or bot_ai.classify)
-        if intent is None:
-            return []
+        due = as_utc(conversation.bot_due_at)
+        batch = db.scalars(
+            select(Message)
+            .where(
+                Message.conversation_id == conversation_id, Message.direction == "in",
+                Message.id >= (conversation.bot_burst_from or 0),
+            )
+            .order_by(Message.id.desc())
+            .limit(MAX_BURST)
+        ).all()[::-1]
+        batch = [m for m in batch if bot_brain.message_kind(m) != bot_brain.EMPTY]
+        decision, expired = None, False
+        if batch and is_enabled(db, conversation):
+            expired = now - as_utc(batch[-1].created_at) > MAX_MESSAGE_AGE  # el sistema estuvo apagado
+            if not expired:
+                incoming = [bot_brain.Incoming(m.body, bot_brain.message_kind(m)) for m in batch]
+                decision = bot_brain.understand(db, incoming, bot_brain.read_context(db, conversation, batch), classify)
         db.commit()  # la IA pudo tardar: se decide con el estado actual
-        conversation = lock_conversation(db, message.conversation_id)
-        if conversation is None or not is_enabled(db, conversation):
-            return []
-        events = _act(db, conversation, message, intent, now, rng)
+
+        conversation = lock_conversation(db, conversation_id)
+        if conversation.bot_due_at is None or as_utc(conversation.bot_due_at) != due:
+            return []  # escribió algo más mientras tanto: se analiza todo junto cuando termine
+        clear_burst(conversation)
+        events: list[dict] = []
+        if is_enabled(db, conversation):
+            if expired:
+                events = hand_off(db, conversation, "el mensaje venció sin analizarse")
+            elif decision:
+                texts = [m.body for m in batch if m.body.strip()]
+                _log(db, conversation, decision, texts, now)
+                events = _apply(db, conversation, decision, texts, now, rng)
         db.commit()
         return events
 
 
-def _act(
-    db: Session, conversation: Conversation, message: Message, intent: str, now: datetime, rng: random.Random
+def give_up_burst(conversation_id: int) -> list[dict]:
+    """Falló el análisis: no se reintenta para siempre, sigue una persona."""
+    with SessionLocal() as db:
+        conversation = lock_conversation(db, conversation_id)
+        events = hand_off(db, conversation, "error analizando el mensaje")
+        db.commit()
+        return events
+
+
+def _log(db: Session, conversation: Conversation, decision: bot_brain.Decision, texts: list[str], now: datetime) -> None:
+    db.add(
+        BotDecision(
+            conversation_id=conversation.id, text="\n".join(texts)[:2000], intent=decision.intent, source=decision.source,
+            confidence=decision.confidence, reason=decision.reason[:400], faq_id=decision.faq_id, created_at=now,
+        )
+    )
+    db.flush()
+    oldest = db.scalar(select(BotDecision.id).order_by(BotDecision.id.desc()).offset(DECISIONS_KEPT - 1).limit(1))
+    if oldest is not None:
+        db.execute(delete(BotDecision).where(BotDecision.id < oldest))
+
+
+def _apply(
+    db: Session, conversation: Conversation, decision: bot_brain.Decision, texts: list[str], now: datetime, rng: random.Random
 ) -> list[dict]:
-    if intent == bot_rules.CORTESIA:
-        return []
-    if intent == bot_rules.RECLAMO:
-        return hand_off(db, conversation, "el cliente reclamó")
-
-    if intent == bot_rules.OTRA_COSA:
-        if conversation.receipt_pending:
-            return []  # ya está avisada una persona y el cliente espera la revisión
-        conversation.bot_misses += 1
-        if conversation.bot_misses >= MAX_MISSES or bot_rules.is_question(message.body):
-            return hand_off(db, conversation, "el bot no entendió")
-        if not _has_item(db, conversation, tpl.NO_ENTENDI):
-            enqueue(db, conversation, [tpl.NO_ENTENDI], now=now, rng=rng)
-        return []
-
-    conversation.bot_misses = 0
-    if intent == bot_rules.COMPROBANTE:
-        if conversation.receipt_pending:
-            return []  # segunda foto del mismo pago
+    shift = current_shift(db, now)
+    waiting = db.execute(
+        select(BotOutbox.kind, BotOutbox.faq_id).where(
+            BotOutbox.conversation_id == conversation.id, BotOutbox.status.in_(WAITING)
+        )
+    )
+    state = bot_brain.State(
+        has_alias=bool(shift and shift.alias.strip()),
+        alias_sent_at=conversation.alias_sent_at,
+        receipt_pending=conversation.receipt_pending,
+        misses=conversation.bot_misses,
+        greeted=_has_item(db, conversation, tpl.SALUDO, since=now - GREETING_GAP),
+        waiting=frozenset((kind, faq_id) for kind, faq_id in waiting),
+    )
+    plan = bot_brain.make_plan(decision, state, texts, now)
+    conversation.bot_misses = plan.misses
+    if plan.hand_off:
+        return hand_off(db, conversation, plan.hand_off)
+    if plan.receipt:
         conversation.receipt_pending = True
         conversation.needs_human = True
         cancel_pending(db, conversation, "llegó un comprobante")
-        enqueue(db, conversation, [tpl.REVISAR], now=now, rng=rng, delay=RECEIPT_DELAY)
-        return [attention_event(conversation, "receipt")]
-
-    if intent == bot_rules.PIDE_ALIAS:
-        shift = current_shift(db, now)
-        if shift is None or not shift.alias.strip():
-            return hand_off(db, conversation, "no hay alias cargado para este turno")
-        if not _has_item(db, conversation, tpl.ALIAS):
-            greeted = _has_item(db, conversation, tpl.SALUDO, since=now - GREETING_GAP)
-            enqueue(db, conversation, [tpl.ALIAS] if greeted else [tpl.SALUDO, tpl.ALIAS], now=now, rng=rng)
-        return []
-
-    # Saludo solo: si ya hay algo por salir, no hace falta otro
-    if not conversation.receipt_pending and not _has_item(db, conversation):
-        enqueue(db, conversation, [tpl.SALUDO], now=now, rng=rng)
-    return []
+    if plan.replies:
+        delay = RECEIPT_DELAY if plan.receipt else REPLY_DELAY
+        enqueue(db, conversation, [kind for kind, _ in plan.replies], now=now, rng=rng, delay=delay, faq_id=decision.faq_id)
+    return [attention_event(conversation, "receipt")] if plan.receipt else []

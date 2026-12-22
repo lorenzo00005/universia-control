@@ -3,9 +3,10 @@ import { api } from "../api";
 import { NumberTag } from "../components";
 import type { BotShift, BotState, WaNumber } from "../types";
 import { NUMBER_KINDS, contactName } from "../util";
+import BotTraining from "./BotTraining";
 
 const KIND_LABEL: Record<string, string> = {
-  saludo: "Saludo", alias: "Alias", revisar: "Ya lo reviso", no_entendi: "No te entendí", listo: "Listo",
+  saludo: "Saludo", alias: "Alias", revisar: "Ya lo reviso", no_entendi: "No te entendí", listo: "Listo", faq: "Pregunta frecuente",
 };
 const QUEUE_REFRESH_MS = 5000;
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Error");
@@ -15,6 +16,25 @@ function Switch({ label, hint, checked, onChange }: { label: string; hint?: stri
     <label className="check">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}{hint && <span className="muted small"> · {hint}</span>}</span>
+    </label>
+  );
+}
+
+/** Segundos sin mensajes nuevos antes de contestar. Se guarda al salir del campo. */
+function BurstWait({ value, onSave }: { value: number; onSave: (v: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const save = () => {
+    const seconds = Number(draft);
+    if (draft !== null && draft.trim() !== "" && Number.isInteger(seconds) && seconds >= 0 && seconds <= 120 && seconds !== value) onSave(seconds);
+    setDraft(null);
+  };
+  return (
+    <label className="check">
+      <input
+        className="bot-seconds" type="number" min={0} max={120} value={draft ?? value} aria-label="Espera de la ráfaga"
+        onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      />
+      <span>segundos de espera sin mensajes nuevos<span className="muted small"> · junta los mensajes seguidos y contesta una sola vez</span></span>
     </label>
   );
 }
@@ -105,6 +125,7 @@ export default function Bot({ onOpenChat }: { onOpenChat: (conversationId: numbe
           <section className="card" aria-label="General">
             <Switch label="Bot encendido" hint="también hay que encenderlo en cada número" checked={bot.enabled} onChange={(enabled) => update({ enabled })} />
             <Switch label="Avisar “listo” al marcar la venta" checked={bot.send_done} onChange={(send_done) => update({ send_done })} />
+            <BurstWait value={bot.burst_wait} onSave={(burst_wait) => update({ burst_wait })} />
             <span className="muted small">
               Escribe en hasta {bot.max_concurrent} chats a la vez (BOT_MAX_CONCURRENT).{" "}
               {bot.ai_enabled ? `Lo que las reglas no entienden lo clasifica ${bot.model}.` : "Funciona solo con reglas: no hay ANTHROPIC_API_KEY."}
@@ -147,6 +168,8 @@ export default function Bot({ onOpenChat }: { onOpenChat: (conversationId: numbe
               </div>
             )}
           </section>
+
+          <BotTraining aiEnabled={bot.ai_enabled} onOpenChat={onOpenChat} />
         </>
       )}
     </div>

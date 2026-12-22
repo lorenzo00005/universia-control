@@ -93,6 +93,9 @@ class Conversation(Base):
     alias_sent: Mapped[str | None] = mapped_column(String(120), default=None)
     alias_shift: Mapped[str | None] = mapped_column(String(40), default=None)
     alias_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # Ráfaga sin analizar: desde qué mensaje y cuándo se analiza si el cliente no escribe más
+    bot_burst_from: Mapped[int | None] = mapped_column(default=None)
+    bot_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     contact: Mapped[Contact] = relationship(lazy="joined")
@@ -111,6 +114,7 @@ class Message(Base):
     # Adjunto guardado por el backend (WAHA borra sus copias a los pocos minutos)
     media_mimetype: Mapped[str | None] = mapped_column(String(100), default=None)
     media_file: Mapped[str | None] = mapped_column(String(200), default=None)
+    kind: Mapped[str | None] = mapped_column(String(20), default=None)  # location | contact | sticker | audio (None: el resto)
     ack: Mapped[int] = mapped_column(default=0)
     sent_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
     is_bot: Mapped[bool] = mapped_column(default=False)
@@ -127,6 +131,62 @@ class BotSettings(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     enabled: Mapped[bool] = mapped_column(default=False)
     send_done: Mapped[bool] = mapped_column(default=True)  # avisar "listo" al marcar la venta
+    burst_wait: Mapped[int | None] = mapped_column(default=None)  # segundos; vacío = BOT_BURST_WAIT
+    instructions: Mapped[str] = mapped_column(Text, default="")  # contexto del negocio para la IA
+
+
+class BotInstructionVersion(Base):
+    """Últimas versiones guardadas de las instrucciones."""
+
+    __tablename__ = "bot_instruction_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BotPhrase(Base):
+    """Frase que identifica una intención. Se cargan solas la primera vez y se editan en el panel."""
+
+    __tablename__ = "bot_phrases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    intent: Mapped[str] = mapped_column(String(20), index=True)
+    phrase: Mapped[str] = mapped_column(String(300))
+    normalized: Mapped[str] = mapped_column(String(300), unique=True)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BotFaq(Base):
+    """Pregunta frecuente. La respuesta se manda tal cual la escribió el administrador."""
+
+    __tablename__ = "bot_faqs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    examples: Mapped[list] = mapped_column(JSON, default=list)
+    answer: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BotDecision(Base):
+    """Registro de lo que el bot entendió en cada ráfaga (se conservan las últimas 100)."""
+
+    __tablename__ = "bot_decisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"), index=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    intent: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(10))  # regla | ia | nada
+    confidence: Mapped[float | None] = mapped_column(default=None)
+    reason: Mapped[str] = mapped_column(String(400), default="")
+    faq_id: Mapped[int | None] = mapped_column(default=None)  # sin clave foránea: la pregunta se puede borrar
+    corrected_to: Mapped[str | None] = mapped_column(String(20), default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class BotShift(Base):
@@ -148,7 +208,8 @@ class BotOutbox(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"), index=True)
-    kind: Mapped[str] = mapped_column(String(20))  # saludo | alias | revisar | no_entendi | listo
+    kind: Mapped[str] = mapped_column(String(20))  # saludo | alias | revisar | no_entendi | listo | faq
+    faq_id: Mapped[int | None] = mapped_column(default=None)  # solo kind=faq
     variant: Mapped[int] = mapped_column(default=0)
     body: Mapped[str | None] = mapped_column(Text, default=None)  # se completa al salir
     alias: Mapped[str | None] = mapped_column(String(120), default=None)

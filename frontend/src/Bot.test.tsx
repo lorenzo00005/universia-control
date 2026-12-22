@@ -13,11 +13,29 @@ const conversation = {
   alias_sent: "sol.tarde", alias_shift: "tarde", alias_sent_at: "2026-12-21T20:00:00Z",
 } as Conversation;
 const botState = {
-  enabled: false, send_done: true, max_concurrent: 3, timezone: "America/Argentina/Buenos_Aires", ai_enabled: false, model: "claude-haiku-5-5",
+  enabled: false, send_done: true, burst_wait: 10, max_concurrent: 3, timezone: "America/Argentina/Buenos_Aires", ai_enabled: false, model: "claude-haiku-5-5",
   shifts: [{ name: "mañana", start: "07:00", end: "15:00", alias: "" }], current_shift: "mañana",
   queue: [{ id: 9, conversation_id: 1, contact: conversation.contact, number_id: 1, kind: "alias", status: "pending", not_before: "2026-12-21T20:00:00Z" }],
 };
 const number = { id: 1, session_name: "s1", label: "Ventas 1", phone: null, provider: "waha", kind: "principal", bot_enabled: true, status: "WORKING", status_changed_at: "" };
+
+const instructions = {
+  text: "Vendemos fichas", max_chars: 20000,
+  versions: [
+    { id: 2, created_at: "2026-12-21T20:00:00Z", author: "Admin", chars: 15, preview: "Vendemos fichas" },
+    { id: 1, created_at: "2026-12-20T20:00:00Z", author: "Admin", chars: 5, preview: "Vieja" },
+  ],
+};
+const faq = { id: 7, title: "Horarios", examples: ["a qué hora abren"], answer: "De 9 a 21", active: true };
+const phrase = { id: 3, intent: "pide_alias", phrase: "me pasas el alias", active: true };
+const decision = {
+  id: 5, conversation_id: 1, contact: conversation.contact, text: "tirame el numerito", intent: "otra_cosa", source: "nada",
+  confidence: null, reason: "x", faq_title: null, corrected_to: null, created_at: "2026-12-21T20:00:00Z",
+};
+const testResult = {
+  normalized: "hola alias", intent: "pide_alias", source: "regla", confidence: 0.9, reason: "frase «alias»",
+  faq_id: null, faq_title: null, replies: ["Hola! Cómo va?", "El alias es sol.tarde"], hand_off: null, receipt: false, note: "",
+};
 
 let calls: string[] = [];
 let socket: { onmessage?: (e: { data: string }) => void };
@@ -36,6 +54,16 @@ beforeEach(() => {
     calls.push(`${method} ${path} ${init?.body ?? ""}`.trim());
     const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     if (path === "/bot/shifts") return reply({ ...botState, shifts: JSON.parse(String(init?.body)) });
+    if (path === "/bot/instructions/file") return reply({ text: "Desde el archivo" });
+    if (path === "/bot/instructions/versions/1/restore") return reply({ ...instructions, text: "Vieja" });
+    if (path === "/bot/instructions") return reply({ ...instructions, ...(init?.body ? JSON.parse(String(init.body)) : {}) });
+    if (path === "/bot/faqs") return reply(method === "GET" ? [faq] : faq);
+    if (path.startsWith("/bot/faqs/")) return reply(faq);
+    if (path === "/bot/phrases") return reply(method === "GET" ? [phrase] : phrase);
+    if (path.startsWith("/bot/phrases/")) return method === "DELETE" ? new Response(null, { status: 204 }) : reply(phrase);
+    if (path === "/bot/test") return reply(testResult);
+    if (path === "/bot/decisions") return reply([decision]);
+    if (path === "/bot/decisions/5/correct") return reply({ ...decision, corrected_to: "pide_alias" });
     if (path === "/bot") return reply({ ...botState, ...(init?.body ? JSON.parse(String(init.body)) : {}) });
     if (path === "/numbers") return reply([number]);
     if (path === "/numbers/1") return reply({ ...number, ...JSON.parse(String(init?.body)) });
@@ -61,8 +89,57 @@ it("el panel del bot guarda interruptores y alias, y muestra la cola", async () 
   await screen.findByText("Turnos guardados");
   expect(calls).toContain('PUT /bot/shifts [{"name":"mañana","start":"07:00","end":"15:00","alias":"sol.nuevo"}]');
 
-  fireEvent.click(screen.getByRole("button", { name: "Cliente" }));
+  fireEvent.change(screen.getByLabelText("Espera de la ráfaga"), { target: { value: "20" } });
+  fireEvent.blur(screen.getByLabelText("Espera de la ráfaga"));
+  await waitFor(() => expect(calls).toContain('PATCH /bot {"burst_wait":20}'));
+
+  fireEvent.click(screen.getAllByRole("button", { name: "Cliente" })[0]);
   expect(open).toHaveBeenCalledWith(1);
+});
+
+it("las instrucciones se cuentan, se cargan de un archivo, se guardan y se restauran", async () => {
+  render(<Bot onOpenChat={vi.fn()} />);
+  const field = await screen.findByLabelText("Instrucciones y contexto del negocio");
+  await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe("Vendemos fichas"));
+  expect(screen.getByLabelText("Caracteres usados").textContent).toBe("15 / 20.000 caracteres");
+  expect(screen.getByText(/se manda completo en cada consulta de IA/)).toBeTruthy();
+
+  fireEvent.change(field, { target: { value: "x".repeat(20_001) } });
+  expect((screen.getByText("Guardar instrucciones") as HTMLButtonElement).disabled).toBe(true);
+
+  fireEvent.change(screen.getByLabelText("Archivo de instrucciones"), { target: { files: [new File(["x"], "contexto.md")] } });
+  await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe("Desde el archivo"));
+  fireEvent.click(screen.getByText("Guardar instrucciones"));
+  await screen.findByText("Instrucciones guardadas");
+  expect(calls).toContain('PUT /bot/instructions {"text":"Desde el archivo"}');
+
+  fireEvent.click(screen.getByText("Restaurar"));
+  await screen.findByText("Versión restaurada");
+  expect((field as HTMLTextAreaElement).value).toBe("Vieja");
+});
+
+it("edita preguntas frecuentes y frases, prueba mensajes y corrige una decisión", async () => {
+  render(<Bot onOpenChat={vi.fn()} />);
+  fireEvent.change(await screen.findByLabelText("Respuesta Horarios"), { target: { value: "De 8 a 22" } });
+  fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(calls).toContain('PUT /bot/faqs/7 {"title":"Horarios","answer":"De 8 a 22","active":true,"examples":["a qué hora abren"]}'));
+
+  fireEvent.change(screen.getByLabelText("Nueva frase"), { target: { value: "tirame alias" } });
+  fireEvent.click(screen.getByRole("button", { name: "Agregar" }));
+  await screen.findByText("Frase agregada");
+  expect(calls).toContain('POST /bot/phrases {"intent":"pide_alias","phrase":"tirame alias"}');
+  fireEvent.click(screen.getByLabelText("Quitar me pasas el alias"));
+  await waitFor(() => expect(calls).toContain("DELETE /bot/phrases/3"));
+
+  fireEvent.change(screen.getByLabelText("Mensajes de prueba"), { target: { value: "hola\n\nalias" } });
+  fireEvent.click(screen.getByRole("button", { name: "Probar" }));
+  await screen.findByText("El alias es sol.tarde");
+  expect(calls).toContain('POST /bot/test {"messages":["hola","alias"]}');
+
+  fireEvent.click(screen.getByText("Corregir"));
+  fireEvent.change(screen.getByLabelText("Intención correcta"), { target: { value: "faq:7" } });
+  fireEvent.click(screen.getByText("Guardar corrección"));
+  await waitFor(() => expect(calls).toContain('POST /bot/decisions/5/correct {"intent":"faq","faq_id":7}'));
 });
 
 it("el chat muestra el alias, reactiva el bot y etiqueta lo que necesita atención", async () => {

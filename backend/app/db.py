@@ -51,6 +51,12 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     ("landings", "link_host", "VARCHAR(200)"),
     ("messages", "media_mimetype", "VARCHAR(100)"),
     ("messages", "media_file", "VARCHAR(200)"),
+    ("messages", "kind", "VARCHAR(20)"),
+    ("conversations", "bot_burst_from", "INTEGER"),
+    ("conversations", "bot_due_at", "TIMESTAMP WITH TIME ZONE"),
+    ("bot_settings", "burst_wait", "INTEGER"),
+    ("bot_settings", "instructions", "TEXT NOT NULL DEFAULT ''"),
+    ("bot_outbox", "faq_id", "INTEGER"),
 ]
 
 

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, delete, select, text
 
 from app.config import get_settings
 from app.db import SessionLocal, add_missing_columns
@@ -92,8 +92,8 @@ class Runner:
 
     async def _drain(self):
         await self.worker.tick()
-        while self.worker.active:
-            await asyncio.gather(*list(self.worker.active.values()))
+        while self.worker.active or self.worker.thinking:
+            await asyncio.gather(*self.worker.active.values(), *self.worker.thinking.values())
             await asyncio.sleep(0)
             await self.worker.tick()
 
@@ -105,7 +105,7 @@ class Runner:
 @pytest.fixture()
 def bot_on(client, auth, number, monkeypatch):
     """Bot prendido en general y en el número, con un alias distinto por turno."""
-    monkeypatch.setattr(bot_ai, "classify", lambda text: bot_rules.OTRA_COSA)
+    monkeypatch.setattr(bot_ai, "classify", lambda new, **_: bot_ai.AiResult())
     client.patch("/bot", json={"enabled": True}, headers=auth)
     client.patch(f"/numbers/{number['id']}", json={"bot_enabled": True}, headers=auth)
     client.post(HOOK, json=waha_event(event="session.status", status="WORKING"))
@@ -122,13 +122,33 @@ def save_aliases(client, auth, aliases=("sol.manana", "sol.tarde", "sol.noche"))
 _ids = iter(range(1, 100_000))
 
 
-def incoming(client, body="hola", chat=CHAT, mime=None, ts=None):
-    payload = {"from": chat, "fromMe": False, "to": "x@c.us"}
+def settle(seconds=11):
+    """El cliente dejó de escribir: analiza las ráfagas pendientes como lo haría el worker."""
+    now, events = utcnow() + timedelta(seconds=seconds), []
+    with SessionLocal() as db:
+        due = bot.due_bursts(db, now, [], 100)
+    for conversation_id in due:
+        events += bot.handle_burst(conversation_id, now=now, rng=random.Random(3))
+    return events
+
+
+def incoming(client, body="hola", chat=CHAT, mime=None, ts=None, wait=True, **extra):
+    """Llega un mensaje y, salvo `wait=False`, pasa la espera de la ráfaga. Devuelve los eventos del bot."""
+    payload = {"from": chat, "fromMe": False, "to": "x@c.us", **extra}
     media = {"url": None, "mimetype": mime} if mime else None
     r = client.post(HOOK, json=waha_event(
         id=f"false_{chat}_IN{next(_ids)}", timestamp=ts or int(utcnow().timestamp()),
         body=body, hasMedia=bool(mime), media=media, **payload))
     assert r.json() == {"ok": True}
+    return settle() if wait else []
+
+
+def deliver_alias(chat=CHAT, minutes_ago=0):
+    """Deja la conversación como si el alias ya se hubiera entregado."""
+    with SessionLocal() as db:
+        c = next(c for c in db.scalars(select(Conversation)) if c.contact.chat_id == chat)
+        c.alias_sent, c.alias_shift, c.alias_sent_at = "sol.x", "tarde", utcnow() - timedelta(minutes=minutes_ago)
+        db.commit()
 
 
 def outgoing(client, body, chat=CHAT, msg_id=None):
@@ -260,7 +280,8 @@ def test_delays_are_human(client, bot_on):
     before = utcnow()
     incoming(client, "alias", chat="5491100000001@c.us")
     first = queue()[0]
-    assert 8 <= (bot.as_utc(first.not_before) - before).total_seconds() <= 46
+    # primero la espera de la ráfaga (10 s) y después la demora humana
+    assert 11 + 8 <= (bot.as_utc(first.not_before) - before).total_seconds() <= 11 + 46
     incoming(client, "alias", chat="5491100000002@c.us")
     delay = (bot.as_utc(queue()[2].not_before) - bot.as_utc(queue()[2].created_at)).total_seconds()
     assert 8 + 2 * 4 <= delay <= 45 + 2 * 6  # dos mensajes ya esperaban
@@ -300,14 +321,14 @@ def test_complaint_or_other_question_goes_straight_to_a_person(client, auth, bot
 
 
 @pytest.mark.parametrize("body,mime", [("", "image/jpeg"), ("", "application/pdf"), ("ya pagué", None)])
-def test_receipt_flow(client, auth, bot_on, monkeypatch, body, mime):
-    events = []
-
-    async def capture(event):
-        events.append(event)
-
-    monkeypatch.setattr("app.routers.webhook_routes.hub.broadcast", capture)
-    incoming(client, body, mime=mime)
+def test_receipt_flow(client, auth, bot_on, body, mime):
+    incoming(client, "hola", wait=False)
+    deliver_alias()
+    settle()
+    with SessionLocal() as db:
+        db.execute(delete(BotOutbox))
+        db.commit()
+    events = incoming(client, body, mime=mime)
     c = conv(client, auth)
     assert c["receipt_pending"] and c["needs_human"] and c["bot_active"]
     (item,) = queue()
@@ -322,13 +343,20 @@ def test_receipt_flow(client, auth, bot_on, monkeypatch, body, mime):
     assert ids == [c["id"]]
 
 
+def receipt(client):
+    """Alias entregado y comprobante recibido."""
+    incoming(client, "", mime="image/jpeg", wait=False)
+    deliver_alias()
+    settle()
+
+
 def test_stickers_are_not_receipts(client, auth, bot_on):
     incoming(client, "", mime="image/webp")
     assert not conv(client, auth)["receipt_pending"] and queue() == []
 
 
 def test_sale_sends_done_and_resets(client, auth, bot_on):
-    incoming(client, "", mime="image/jpeg")
+    receipt(client)
     run = Runner()
     run.advance()
     c = conv(client, auth)
@@ -341,7 +369,7 @@ def test_sale_sends_done_and_resets(client, auth, bot_on):
 
 
 def test_drag_to_won_sends_done_once(client, auth, bot_on):
-    incoming(client, "", mime="image/jpeg")
+    receipt(client)
     c = conv(client, auth)
     won = next(s for s in client.get("/stages", headers=auth).json() if s["is_won"])
     client.patch(f"/conversations/{c['id']}", json={"stage_id": won["id"]}, headers=auth)
@@ -591,36 +619,50 @@ def claude(monkeypatch):
 
 @pytest.mark.parametrize("label", bot_ai.LABELS)
 def test_ai_valid_labels(claude, label):
-    fake = claude(output=json.dumps({"etiqueta": label}))
-    assert bot_ai.classify("x" * 2000) == label
+    faq_id = 7 if label == bot_rules.FAQ else None
+    fake = claude(output=json.dumps({"intencion": label, "faq_id": faq_id, "confianza": 0.9}))
+    result = bot_ai.classify(["x" * 2000], faqs=[bot_ai.AiFaq(7, "Horarios")])
+    assert (result.intent, result.faq_id, result.answered) == (label, faq_id, True)
     request = fake.requests[0]
     assert request["model"] == "claude-haiku-5-5"
-    assert json.loads(request["messages"][0]["content"]) == {"mensaje": "x" * 500}
+    assert json.loads(request["messages"][0]["content"]) == {
+        "mensajes": {"anteriores": [], "nuevos": ["x" * 500]}, "alias_ya_entregado": False}
 
 
 @pytest.mark.parametrize("kwargs", [
-    {"output": '{"etiqueta": "confirmar_pago"}'},
+    {"output": '{"intencion": "confirmar_pago", "faq_id": null, "confianza": 1}'},
+    {"output": '{"intencion": "faq", "faq_id": 99, "confianza": 0.95}'},
+    {"output": '{"intencion": "faq", "faq_id": null, "confianza": 0.95}'},
+    {"output": '{"intencion": "pide_alias", "faq_id": 7, "confianza": 0.95}'},
+    {"output": '{"intencion": "pide_alias", "faq_id": null, "confianza": 0.59}'},
+    {"output": '{"intencion": "pide_alias", "faq_id": null, "confianza": 7}'},
+    {"output": '{"intencion": "pide_alias", "faq_id": null, "confianza": NaN}'},
+    {"output": '{"intencion": "pide_alias", "faq_id": null, "confianza": true}'},
+    {"output": '{"intencion": "pide_alias", "faq_id": null}'},
     {"output": "pide_alias"},
     {"output": '["pide_alias"]'},
     {"output": ""},
-    {"output": '{"etiqueta": "pide_alias"}', "stop_reason": "max_tokens"},
+    {"output": '{"intencion": "pide_alias", "faq_id": null, "confianza": 1}', "stop_reason": "max_tokens"},
     {"error": TimeoutError("tardó más de 8 s")},
 ])
 def test_ai_invalid_output_is_otra_cosa(claude, caplog, kwargs):
     claude(**kwargs)
-    assert bot_ai.classify("texto privado") == bot_rules.OTRA_COSA
+    result = bot_ai.classify(["texto privado"], faqs=[bot_ai.AiFaq(7, "Horarios")])
+    assert (result.intent, result.faq_id) == (bot_rules.OTRA_COSA, None)
     assert "clave-de-prueba" not in caplog.text and "texto privado" not in caplog.text
 
 
 def test_ai_not_called_without_key(monkeypatch):
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
     monkeypatch.setattr(bot_ai, "_client", lambda key: pytest.fail("no debería llamar a la IA"))
-    assert bot_ai.classify("algo raro") == bot_rules.OTRA_COSA
+    result = bot_ai.classify(["algo raro"])
+    assert result.intent == bot_rules.OTRA_COSA and result.answered is False
 
 
 def test_ai_only_when_rules_do_not_match(client, auth, bot_on, monkeypatch):
     asked = []
-    monkeypatch.setattr(bot_ai, "classify", lambda text_: asked.append(text_) or bot_rules.PIDE_ALIAS)
+    reply = bot_ai.AiResult(bot_rules.PIDE_ALIAS, None, 0.9, answered=True)
+    monkeypatch.setattr(bot_ai, "classify", lambda new, **_: asked.extend(new) or reply)
     incoming(client, "alias")
     assert asked == []
     incoming(client, "mandame eso para girarte", chat="5491100000003@c.us")
@@ -648,7 +690,7 @@ def test_bot_panel_is_admin_only(client, auth, bot_on):
 
 
 def test_attended_clears_flags(client, auth, bot_on):
-    incoming(client, "", mime="image/jpeg")
+    receipt(client)
     c = conv(client, auth)
     r = client.post(f"/conversations/{c['id']}/attended", headers=auth).json()
     assert not r["receipt_pending"] and not r["needs_human"]

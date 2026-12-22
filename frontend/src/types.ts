@@ -31,8 +31,23 @@ export interface BotQueueItem {
   id: number; conversation_id: number; contact: Contact; number_id: number; kind: string; status: string; not_before: string;
 }
 export interface BotState {
-  enabled: boolean; send_done: boolean; max_concurrent: number; timezone: string; ai_enabled: boolean; model: string;
+  enabled: boolean; send_done: boolean; burst_wait: number; max_concurrent: number; timezone: string; ai_enabled: boolean; model: string;
   shifts: BotShift[]; current_shift: string | null; queue: BotQueueItem[];
+}
+
+export interface BotInstructions {
+  text: string; max_chars: number;
+  versions: { id: number; created_at: string; author: string | null; chars: number; preview: string }[];
+}
+export interface BotFaq { id: number; title: string; examples: string[]; answer: string; active: boolean }
+export interface BotPhrase { id: number; intent: string; phrase: string; active: boolean }
+export interface BotTestResult {
+  normalized: string; intent: string; source: string; confidence: number | null; reason: string;
+  faq_id: number | null; faq_title: string | null; replies: string[]; hand_off: string | null; receipt: boolean; note: string;
+}
+export interface BotDecision {
+  id: number; conversation_id: number; contact: Contact; text: string; intent: string; source: string;
+  confidence: number | null; reason: string; faq_title: string | null; corrected_to: string | null; created_at: string;
 }
 
 export interface FxRate { rate: number; source: "dolarapi" | "cache" | "fallback"; updated_at: string | null; enabled: boolean }

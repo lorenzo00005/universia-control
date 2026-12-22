@@ -1,4 +1,4 @@
-import type { BotShift, BotState, Conversation, FxRate, Landing, LandingDesign, LandingStats, Message, Stage, User, WaNumber } from "./types";
+import type { BotDecision, BotFaq, BotInstructions, BotPhrase, BotShift, BotState, BotTestResult, Conversation, FxRate, Landing, LandingDesign, LandingStats, Message, Stage, User, WaNumber } from "./types";
 
 const TOKEN_KEY = "rcm_token";
 export const getToken = () => localStorage.getItem(TOKEN_KEY);
@@ -108,8 +108,29 @@ export const api = {
 
   // ---- Bot de atención (admin) ----
   bot: () => request<BotState>("/bot"),
-  updateBot: (changes: Partial<Pick<BotState, "enabled" | "send_done">>) => request<BotState>("/bot", { method: "PATCH", ...json(changes) }),
+  updateBot: (changes: Partial<Pick<BotState, "enabled" | "send_done" | "burst_wait">>) => request<BotState>("/bot", { method: "PATCH", ...json(changes) }),
   saveBotShifts: (shifts: BotShift[]) => request<BotState>("/bot/shifts", { method: "PUT", ...json(shifts) }),
+  botInstructions: () => request<BotInstructions>("/bot/instructions"),
+  saveBotInstructions: (text: string) => request<BotInstructions>("/bot/instructions", { method: "PUT", ...json({ text }) }),
+  restoreBotInstructions: (id: number) => request<BotInstructions>(`/bot/instructions/versions/${id}/restore`, { method: "POST" }),
+  // Lee un .txt o .md y devuelve el texto; no lo guarda
+  async readBotInstructionsFile(file: File): Promise<string> {
+    const form = new FormData();
+    form.append("file", file);
+    return (await request<{ text: string }>("/bot/instructions/file", { method: "POST", body: form })).text;
+  },
+  botFaqs: () => request<BotFaq[]>("/bot/faqs"),
+  createBotFaq: (faq: Omit<BotFaq, "id">) => request<BotFaq>("/bot/faqs", { method: "POST", ...json(faq) }),
+  updateBotFaq: (id: number, faq: Omit<BotFaq, "id">) => request<BotFaq>(`/bot/faqs/${id}`, { method: "PUT", ...json(faq) }),
+  deleteBotFaq: (id: number) => request<void>(`/bot/faqs/${id}`, { method: "DELETE" }),
+  botPhrases: () => request<BotPhrase[]>("/bot/phrases"),
+  addBotPhrase: (intent: string, phrase: string) => request<BotPhrase>("/bot/phrases", { method: "POST", ...json({ intent, phrase }) }),
+  updateBotPhrase: (id: number, active: boolean) => request<BotPhrase>(`/bot/phrases/${id}`, { method: "PATCH", ...json({ active }) }),
+  deleteBotPhrase: (id: number) => request<void>(`/bot/phrases/${id}`, { method: "DELETE" }),
+  testBot: (messages: string[]) => request<BotTestResult>("/bot/test", { method: "POST", ...json({ messages }) }),
+  botDecisions: () => request<BotDecision[]>("/bot/decisions"),
+  correctBotDecision: (id: number, intent: string, faq_id: number | null) =>
+    request<BotDecision>(`/bot/decisions/${id}/correct`, { method: "POST", ...json({ intent, faq_id }) }),
 
   // Cotización del dólar blue con la que el backend convierte las ventas en pesos a USD
   usdBlue: () => request<FxRate>("/fx/usd-blue"),
