@@ -309,7 +309,11 @@ class BotWorker:
                 return []
             item.status, item.error = "failed", error[:300]
             db.flush()
-            events = bot.hand_off(db, conversation, "falló un envío anterior")
+            if bot.is_on(db, conversation):
+                events = bot.hand_off(db, conversation, "falló un envío anterior")
+            else:  # lo apagaron: no se marca el chat ni sale lo que quedaba
+                bot.cancel_pending(db, conversation, "el bot está apagado")
+                events = []
             db.commit()
             return events
 

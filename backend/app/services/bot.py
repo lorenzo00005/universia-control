@@ -61,6 +61,11 @@ def is_enabled(db: Session, conversation: Conversation) -> bool:
     )
 
 
+def is_on(db: Session, conversation: Conversation) -> bool:
+    """Encendido en general y en el número. Apagado, el bot tampoco marca chats."""
+    return bot_settings(db).enabled and conversation.number.bot_enabled
+
+
 def conversation_event(conversation: Conversation) -> dict:
     return {"type": "conversation", "conversation": ConversationOut.model_validate(conversation).model_dump(mode="json")}
 
@@ -296,7 +301,11 @@ def give_up_burst(conversation_id: int) -> list[dict]:
     """Falló el análisis: no se reintenta para siempre, sigue una persona."""
     with SessionLocal() as db:
         conversation = lock_conversation(db, conversation_id)
-        events = hand_off(db, conversation, "error analizando el mensaje")
+        if is_on(db, conversation):
+            events = hand_off(db, conversation, "error analizando el mensaje")
+        else:  # lo apagaron mientras analizaba
+            clear_burst(conversation)
+            events = []
         db.commit()
         return events
 

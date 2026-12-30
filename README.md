@@ -343,6 +343,17 @@ While people answer by hand, **learning mode** (*Bot* tab → *Aprendizaje*, on 
 
 When it answers, the bot only looks at the current message, the last 5 messages and the approved lists. It does not search the history.
 
+### Bot rollout
+
+**Current state: the bot is off**, globally and on every number. Only learning mode runs: it reads incoming messages and stores its observations, and it is the only automatic use of the AI. Nothing is sent, no chat is flagged. The plan, in order (not started yet):
+
+1. **Add a number in real use.** Leave its bot switch off and its learning switch on.
+2. **Read all its messages** with *Analizar historial*. It uses rules only, no AI, and covers every number with learning on; messages already analysed are not repeated. It reads the messages stored in the CRM, up to the retention period (90 days by default), so chats from before the number was connected are only included if they were synced.
+3. **Build the templates, phrases and frequently asked questions** from those messages. Phrases and questions come out as suggestions, and the administrator approves each one; the wording of the fixed templates (greeting, alias, "let me check") lives in `backend/app/services/bot_templates.py` and is changed there, also after approval.
+4. **Only then turn the bot on for that number**: the global switch and that number's switch, leaving the others off.
+
+*Analizar historial* and *Borrar datos de aprendizaje* are run only when the administrator decides.
+
 ## Automatic link per landing (USB mode)
 
 The CRM gives every landing its own public link, `https://<route>.<your-net>.ts.net`, with no script to run. The `landing-links` service (`docker-compose.usb.yml`, script `usb/landing-links-agent.sh`) asks the backend for the list of landings every 10 seconds, keeps one Tailscale Funnel node per landing pointed at the landings-only nginx (`frontend:8080`), and removes the node when the landing is deleted or its route changes. On that link the root shows that landing and nothing else exists (no login, no panel, no other landing). The CRM itself stays on its own link.
