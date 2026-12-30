@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db import SessionLocal, add_missing_columns
 from app.models import BotOutbox, Conversation, User, utcnow
 from app.security import hash_password
-from app.services import bot, bot_ai, bot_rules, bot_templates as tpl
+from app.services import bot, bot_ai, bot_ai_client, bot_rules, bot_templates as tpl
 from app.services.bot_shifts import current_shift
 from app.services.bot_worker import BotWorker, typing_seconds
 from app.services.providers import ProviderError
@@ -603,7 +603,10 @@ class FakeClaude:
         if self.error:
             raise self.error
         blocks = [SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=self.output)]
-        return SimpleNamespace(stop_reason=self.stop_reason, content=blocks)
+        return SimpleNamespace(
+            stop_reason=self.stop_reason, content=blocks,
+            usage=SimpleNamespace(input_tokens=100, cache_read_input_tokens=20, cache_creation_input_tokens=None, output_tokens=9),
+        )
 
 
 @pytest.fixture()
@@ -611,14 +614,14 @@ def claude(monkeypatch):
     def install(**kwargs):
         fake = FakeClaude(**kwargs)
         monkeypatch.setattr(get_settings(), "anthropic_api_key", "clave-de-prueba")
-        monkeypatch.setattr(bot_ai, "_client", lambda key: fake)
+        monkeypatch.setattr(bot_ai_client, "_anthropic", lambda key, timeout: fake)
         return fake
 
     return install
 
 
 @pytest.mark.parametrize("label", bot_ai.LABELS)
-def test_ai_valid_labels(claude, label):
+def test_ai_valid_labels(client, claude, label):
     faq_id = 7 if label == bot_rules.FAQ else None
     fake = claude(output=json.dumps({"intencion": label, "faq_id": faq_id, "confianza": 0.9}))
     result = bot_ai.classify(["x" * 2000], faqs=[bot_ai.AiFaq(7, "Horarios")])
@@ -645,16 +648,16 @@ def test_ai_valid_labels(claude, label):
     {"output": '{"intencion": "pide_alias", "faq_id": null, "confianza": 1}', "stop_reason": "max_tokens"},
     {"error": TimeoutError("tardó más de 8 s")},
 ])
-def test_ai_invalid_output_is_otra_cosa(claude, caplog, kwargs):
+def test_ai_invalid_output_is_otra_cosa(client, claude, caplog, kwargs):
     claude(**kwargs)
     result = bot_ai.classify(["texto privado"], faqs=[bot_ai.AiFaq(7, "Horarios")])
     assert (result.intent, result.faq_id) == (bot_rules.OTRA_COSA, None)
     assert "clave-de-prueba" not in caplog.text and "texto privado" not in caplog.text
 
 
-def test_ai_not_called_without_key(monkeypatch):
+def test_ai_not_called_without_key(client, monkeypatch):
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
-    monkeypatch.setattr(bot_ai, "_client", lambda key: pytest.fail("no debería llamar a la IA"))
+    monkeypatch.setattr(bot_ai_client, "_anthropic", lambda *_: pytest.fail("no debería llamar a la IA"))
     result = bot_ai.classify(["algo raro"])
     assert result.intent == bot_rules.OTRA_COSA and result.answered is False
 
@@ -675,7 +678,7 @@ def test_ai_only_when_rules_do_not_match(client, auth, bot_on, monkeypatch):
 def test_bot_panel_is_admin_only(client, auth, bot_on):
     incoming(client, "alias")
     data = client.get("/bot", headers=auth).json()
-    assert data["max_concurrent"] == 3 and data["ai_enabled"] is False
+    assert data["max_concurrent"] == 3 and data["ai"]["status"] == "sin_clave"
     assert [q["kind"] for q in data["queue"]] == ["saludo", "alias"]
     assert "anthropic" not in json.dumps(data).lower()
 

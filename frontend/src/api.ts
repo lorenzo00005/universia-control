@@ -137,7 +137,7 @@ export const api = {
   updateLearning: (changes: Partial<Pick<LearningState, "enabled" | "retention_days" | "ready_percent" | "ready_conversations" | "use_real_timing">>) =>
     request<LearningState>("/bot/learning", { method: "PATCH", ...json(changes) }),
   deleteLearning: () => request<void>("/bot/learning", { method: "DELETE" }),
-  learningPending: () => request<{ count: number }>("/bot/learning/pending"),
+  learningPending: () => request<{ count: number; ai_error?: string | null }>("/bot/learning/pending"),
   suggestions: (singles: boolean) => request<Suggestion[]>(`/bot/learning/suggestions?singles=${singles}`),
   approveSuggestion: (id: number, changes: SuggestionContent & { scope?: Scope }) =>
     request<void>(`/bot/learning/suggestions/${id}/approve`, { method: "POST", ...json(changes) }),

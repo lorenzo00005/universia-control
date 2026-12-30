@@ -3,6 +3,7 @@ import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from functools import partial
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import BotFaq, BotPhrase, BotSettings, Conversation, ConversationAttribution, Message
 from app.services import bot_ai, bot_rules, bot_templates as tpl
+from app.services.bot_privacy import shift_aliases
 from app.services.bot_shifts import current_shift
 
 MAX_MISSES = 2
@@ -48,12 +50,13 @@ class Incoming:
 class Context:
     """Lo que venía pasando en la charla antes de los mensajes nuevos."""
 
-    client: Sequence[str] = ()  # mensajes del cliente, del más viejo al más nuevo
+    client: Sequence[str] = ()  # mensajes de texto del cliente (sin epígrafes de fotos ni PDF), del más viejo al más nuevo
     unanswered: Sequence[str] = ()  # los que escribió después del último mensaje del negocio
     last_out: str | None = None
     last_out_is_bot: bool = True
     alias_delivered: bool = False
     from_landing: bool = False  # el primer mensaje nuevo es el que arma la landing
+    contact_name: str | None = None  # solo para taparlo antes de consultar a la IA
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,7 @@ class Decision:
     faq_id: int | None = None
     explicit: bool = True
     person: str | None = None  # motivo por el que pasa directo a una persona
+    call: bot_ai.AiCall | None = None  # consulta a la IA, si hubo
 
 
 @dataclass(frozen=True)
@@ -118,7 +122,7 @@ def read_context(db: Session, conversation: Conversation, batch: Sequence[Messag
     last_out = next((i for i in range(len(rows) - 1, -1, -1) if rows[i].direction == "out"), None)
     first = db.scalar(select(func.min(Message.id)).where(Message.conversation_id == conversation.id))
     return Context(
-        client=[m.body for m in rows if m.direction == "in"],
+        client=[m.body for m in rows if m.direction == "in" and message_kind(m) == TEXT],
         unanswered=[m.body for m in rows[0 if last_out is None else last_out + 1 :]],
         last_out=None if last_out is None else rows[last_out].body,
         last_out_is_bot=last_out is None or rows[last_out].is_bot,
@@ -126,6 +130,7 @@ def read_context(db: Session, conversation: Conversation, batch: Sequence[Messag
         from_landing=batch[0].id == first
         and db.scalar(select(ConversationAttribution.id).where(ConversationAttribution.conversation_id == conversation.id))
         is not None,
+        contact_name=conversation.contact.name,
     )
 
 
@@ -202,9 +207,12 @@ def understand(
         alias_delivered=context.alias_delivered,
         instructions=knowledge.instructions,
         faqs=[bot_ai.AiFaq(f.id, f.title, f.examples) for f in knowledge.faqs],
+        aliases=shift_aliases(db),
+        contact_name=context.contact_name,
     )
     return Decision(
-        result.intent, SOURCE_AI if result.answered else SOURCE_NONE, result.confidence, result.reason, result.faq_id
+        result.intent, SOURCE_AI if result.answered else SOURCE_NONE, result.confidence, result.reason, result.faq_id,
+        call=result.call,
     )
 
 
@@ -306,7 +314,8 @@ def simulate(
     """Lo que pasaría con un cliente nuevo que manda estos mensajes seguidos. No escribe ni manda nada."""
     messages = [m for m in messages if m.strip()]
     result = rehearse(
-        db, [Incoming(m) for m in messages], Context(), now=now, rng=rng, classify=classify, number_kind=number_kind
+        db, [Incoming(m) for m in messages], Context(), now=now, rng=rng,
+        classify=classify or partial(bot_ai.classify, trace=True), number_kind=number_kind,
     )
     decision, plan = result.decision, result.plan
     faq = db.get(BotFaq, decision.faq_id) if decision.faq_id is not None else None

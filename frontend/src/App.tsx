@@ -83,10 +83,11 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
 
   // Sugerencias del bot sin decidir: se muestran como contador en la pestaña
   const [pending, setPending] = useState(0);
+  const [aiError, setAiError] = useState<string | null>(null); // la IA del bot está en pausa por un error
   const isAdmin = user.role === "admin";
   useEffect(() => {
     if (!isAdmin) return;
-    const load = () => { api.learningPending().then((r) => setPending(r.count)).catch(() => undefined); };
+    const load = () => { api.learningPending().then((r) => { setPending(r.count); setAiError(r.ai_error ?? null); }).catch(() => undefined); };
     load();
     const timer = window.setInterval(load, PENDING_REFRESH_MS);
     return () => window.clearInterval(timer);
@@ -104,7 +105,8 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
           <button key={t} className={tab === t ? "rail-tab active" : "rail-tab"} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}>
             <Icon name={t} />
             <span>{labels[t]}</span>
-            {t === "bot" && pending > 0 && <span className="badge rail-badge" aria-label={`${pending} sugerencias pendientes`}>{pending}</span>}
+            {t === "bot" && aiError && <span className="badge rail-badge rail-alert" role="alert" aria-label={`IA del bot desactivada: ${aiError}`} title={`IA del bot desactivada: ${aiError}`}>!</span>}
+            {t === "bot" && !aiError && pending > 0 && <span className="badge rail-badge" aria-label={`${pending} sugerencias pendientes`}>{pending}</span>}
           </button>
         ))}
         <span className="spacer" />
@@ -132,7 +134,7 @@ function Panel({ user, onLogout }: { user: User; onLogout: () => void }) {
           {tab === "chat" && <Chat user={user} initialConversationId={openConversation} openNonce={openNonce} />}
           {tab === "pipeline" && <Pipeline onOpenChat={goToChat} />}
           {tab === "numbers" && <Numbers user={user} />}
-          {tab === "bot" && user.role === "admin" && <Bot onOpenChat={goToChat} onPending={setPending} />}
+          {tab === "bot" && user.role === "admin" && <Bot onOpenChat={goToChat} onPending={setPending} onAiError={setAiError} />}
           {tab === "landings" && user.role === "admin" && <Landings />}
           {tab === "waha" && user.role === "admin" && <Waha />}
         </div>

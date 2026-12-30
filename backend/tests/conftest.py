@@ -13,7 +13,8 @@ os.environ["UPLOAD_DIR"] = tempfile.mkdtemp(prefix="uc-uploads-")
 os.environ["MEDIA_DIR"] = tempfile.mkdtemp(prefix="uc-media-")
 
 os.environ["BOT_WORKER_ENABLED"] = "false"  # los tests lo corren a mano, con reloj y espera falsos
-os.environ["ANTHROPIC_API_KEY"] = ""
+for name in ("BOT_AI_PROVIDER", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "DEEPSEEK_MODEL", "DEEPSEEK_BASE_URL", "BOT_LEARNING_USE_AI"):
+    os.environ[name] = ""  # ninguna clave real entra en los tests
 
 import pytest
 from fastapi.testclient import TestClient
@@ -69,6 +70,21 @@ def no_real_fx_calls(monkeypatch):
     monkeypatch.setattr(fx, "_new_client", blocked)
     yield
     fx.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def no_real_ai_calls(monkeypatch):
+    """Ningún test llama a un proveedor de IA de verdad, y cada uno arranca sin pausas por error."""
+    from app.services import bot_ai_client
+
+    def blocked(*_):
+        raise AssertionError("llamada real a la IA en un test")
+
+    bot_ai_client.breaker.reset()
+    monkeypatch.setattr(bot_ai_client, "_http_client", blocked)
+    monkeypatch.setattr(bot_ai_client, "_anthropic", blocked)
+    yield
+    bot_ai_client.breaker.reset()
 
 
 @pytest.fixture()

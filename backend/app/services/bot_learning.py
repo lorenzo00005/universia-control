@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
+from app.config import get_settings
 from app.db import SessionLocal
 from app.models import (
     BotLearningJob,
@@ -107,6 +108,8 @@ def shadow_burst(
 ) -> int:
     """Anota qué habría hecho el bot con la ráfaga. Devuelve cuántos registros agregó."""
     now = now or utcnow()
+    if not get_settings().bot_learning_use_ai:
+        classify = _rules_only
     with SessionLocal() as db:
         row = db.get(BotShadowQueue, conversation_id)
         if row is None or as_utc(row.due_at) > now:
@@ -410,6 +413,11 @@ def history_step(now: datetime | None = None, limit: int = HISTORY_BATCH) -> boo
         else:
             db.rollback()
         return not last
+
+
+def ai_enabled() -> bool:
+    """El modo aprendizaje puede usar la IA (BOT_LEARNING_USE_AI) y hay una configurada."""
+    return get_settings().bot_learning_use_ai and bot_ai.enabled()
 
 
 def _rules_only(*_, **__) -> bot_ai.AiResult:

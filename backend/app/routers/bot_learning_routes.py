@@ -23,7 +23,7 @@ from app.schemas import (
     SuggestionApprove,
     SuggestionOut,
 )
-from app.services import bot_ai, bot_learning, bot_suggestions, bot_timing
+from app.services import bot_ai_client, bot_learning, bot_suggestions, bot_timing
 from app.services.bot import bot_settings
 from app.services.bot_brain import SCOPE_ALL
 from app.services.bot_privacy import has_masked_data, without_placeholders
@@ -50,7 +50,7 @@ def get_learning(days: int = Query(default=30, ge=1, le=730), db: Session = Depe
         ready_conversations=config.ready_conversations,
         use_real_timing=config.use_real_timing,
         min_samples=bot_timing.MIN_SAMPLES,
-        ai_enabled=bot_ai.enabled(),
+        ai_enabled=bot_learning.ai_enabled(),
         pending=bot_suggestions.pending_count(db),
         cards=[bot_learning.card(db, kind, since) for kind in bot_learning.KINDS],
         timing=db.scalars(select(BotTimingStat).order_by(BotTimingStat.number_kind.desc(), BotTimingStat.id)).all(),
@@ -76,7 +76,8 @@ def delete_learning(db: Session = Depends(get_db)):
 
 @router.get("/pending")
 def count_pending(db: Session = Depends(get_db)) -> dict:
-    return {"count": bot_suggestions.pending_count(db)}
+    """Lo que se avisa en la pestaña Bot desde cualquier pantalla."""
+    return {"count": bot_suggestions.pending_count(db), "ai_error": bot_ai_client.status()["error"]}
 
 
 # ---------- sugerencias ----------
@@ -135,8 +136,8 @@ def preview_improve(db: Session = Depends(get_db)):
 
 @router.post("/improve", response_model=LearningJobOut, status_code=status.HTTP_202_ACCEPTED)
 def start_improve(db: Session = Depends(get_db)):
-    if not bot_ai.enabled():
-        raise _invalid("Falta ANTHROPIC_API_KEY en el .env")
+    if not bot_learning.ai_enabled():
+        raise _invalid("La IA no está disponible para el aprendizaje: revisá BOT_AI_PROVIDER, la clave y BOT_LEARNING_USE_AI en el .env")
     job = bot_learning.job(db, bot_suggestions.AI_JOB)
     if job and job.status == RUNNING:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya hay un pedido a la IA en curso")

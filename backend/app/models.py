@@ -197,8 +197,28 @@ class BotDecision(Base):
     confidence: Mapped[float | None] = mapped_column(default=None)
     reason: Mapped[str] = mapped_column(String(400), default="")
     faq_id: Mapped[int | None] = mapped_column(default=None)  # sin clave foránea: la pregunta se puede borrar
+    # Solo si se llamó a la IA
+    ai_provider: Mapped[str | None] = mapped_column(String(20), default=None)
+    ai_model: Mapped[str | None] = mapped_column(String(80), default=None)
+    ai_tokens_in: Mapped[int | None] = mapped_column(default=None)
+    ai_tokens_out: Mapped[int | None] = mapped_column(default=None)
     corrected_to: Mapped[str | None] = mapped_column(String(20), default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BotAiUsage(Base):
+    """Consumo de la IA por día (hora local del bot): bot, aprendizaje y "Probar"."""
+
+    __tablename__ = "bot_ai_usage"
+    __table_args__ = (UniqueConstraint("day", "provider", "model"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[str] = mapped_column(String(10))  # AAAA-MM-DD
+    provider: Mapped[str] = mapped_column(String(20))
+    model: Mapped[str] = mapped_column(String(80))
+    calls: Mapped[int] = mapped_column(default=0)
+    tokens_in: Mapped[int] = mapped_column(default=0)
+    tokens_out: Mapped[int] = mapped_column(default=0)
 
 
 class BotShift(Base):

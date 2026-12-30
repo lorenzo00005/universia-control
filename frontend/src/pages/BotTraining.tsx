@@ -88,7 +88,7 @@ export function Instructions({ aiEnabled }: { aiEnabled: boolean }) {
         <span className="muted small">
           Ayuda a la IA a entender a tus clientes. La IA solo clasifica: nunca escribe lo que recibe el cliente.
           Este texto se manda completo en cada consulta de IA, así que cuanto más largo, más cuesta.
-          {!aiEnabled && " Ahora no se usa: falta ANTHROPIC_API_KEY en el .env."}
+          {!aiEnabled && " Ahora no se usa: no hay una IA configurada (BOT_AI_PROVIDER en el .env)."}
         </span>
       </div>
       <textarea
@@ -357,7 +357,10 @@ export function Decisions({ faqs, onCorrected, onOpenChat }: { faqs: BotFaq[]; o
                     {intentLabel(d.intent)}{d.faq_title && `: ${d.faq_title}`}
                     {d.corrected_to && <span className="sale-note small"> → {intentLabel(d.corrected_to)}</span>}
                   </td>
-                  <td title={d.reason}>{SOURCE_LABEL[d.source] ?? d.source}</td>
+                  <td title={d.reason}>
+                    {SOURCE_LABEL[d.source] ?? d.source}
+                    {d.ai_provider && <div className="muted small">{d.ai_provider} · {d.ai_model} · {((d.ai_tokens_in ?? 0) + (d.ai_tokens_out ?? 0)).toLocaleString("es-AR")} tokens</div>}
+                  </td>
                   <td className="time">{percent(d.confidence)}</td>
                   <td><Correct text={d.text} faqs={faqs} onSave={(intent, faqId) => api.correctBotDecision(d.id, intent, faqId)} onDone={() => { load(); onCorrected(); }} /></td>
                 </tr>

@@ -28,7 +28,7 @@ from app.models import (
     utcnow,
 )
 from app.security import hash_password
-from app.services import bot, bot_ai, bot_brain, bot_learning, bot_rules, bot_suggestions, bot_timing
+from app.services import bot, bot_ai, bot_ai_client, bot_brain, bot_learning, bot_rules, bot_suggestions, bot_timing
 from app.services.bot_learning_worker import LearningWorker
 from app.services.bot_privacy import gives_alias, has_masked_data, mask
 from app.services.bot_shifts import current_shift
@@ -803,7 +803,7 @@ def test_ai_bad_output_changes_nothing(client, auth, questions, key, caplog, ans
 
 def test_ai_needs_a_key_and_is_not_retried_after_a_restart(client, auth, questions, monkeypatch):
     r = client.post("/bot/learning/improve", headers=auth)
-    assert r.status_code == 422 and "ANTHROPIC_API_KEY" in r.json()["detail"]
+    assert r.status_code == 422 and "BOT_AI_PROVIDER" in r.json()["detail"]
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "clave-de-prueba")
     client.post("/bot/learning/improve", headers=auth)
     LearningWorker._recover()
@@ -817,11 +817,12 @@ def test_ai_request(client, monkeypatch, key):
         def __enter__(self): return self
         def __exit__(self, *_): return False
         def get_final_message(self):
-            return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text='{"sugerencias": []}')])
+            return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text='{"sugerencias": []}')],
+                                   usage=SimpleNamespace(input_tokens=5, output_tokens=2))
 
     fake = SimpleNamespace(messages=SimpleNamespace(stream=lambda **kw: requests.append(kw) or Stream()))
-    monkeypatch.setattr(bot_suggestions, "_client", lambda key: fake)
-    assert bot_suggestions.ask_claude([{"id": 1}]) == []
+    monkeypatch.setattr(bot_ai_client, "_anthropic", lambda key, timeout: fake)
+    assert bot_suggestions.ask_ai([{"id": 1}]) == []
     assert requests[0]["model"] == "claude-haiku-5-5"
     assert json.loads(requests[0]["messages"][0]["content"]) == {"grupos": [{"id": 1}]}
 

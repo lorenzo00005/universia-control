@@ -279,6 +279,7 @@ def _decisions(db: Session, *where) -> list[BotDecisionOut]:
         BotDecisionOut(
             id=d.id, conversation_id=d.conversation_id, contact=ContactOut.model_validate(contact), text=d.text, intent=d.intent,
             source=d.source, confidence=d.confidence, reason=d.reason, faq_title=titles.get(d.faq_id),
+            ai_provider=d.ai_provider, ai_model=d.ai_model, ai_tokens_in=d.ai_tokens_in, ai_tokens_out=d.ai_tokens_out,
             corrected_to=d.corrected_to, created_at=d.created_at,
         )
         for d, contact in rows

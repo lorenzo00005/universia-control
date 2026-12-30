@@ -301,7 +301,13 @@ A small bot that answers **new** WhatsApp chats, types like a person and hands t
 
 Replies go through a queue in the database (`bot_outbox`), so a restart does not lose them. Before each reply it waits a random time, marks the chat as seen and shows "typing…" in proportion to the length. If a send fails it is not retried (WhatsApp may have delivered it anyway): the chat goes to a person. The worker runs inside the backend process, so keep a single backend instance.
 
-Messages are understood with rules first: the phrases of each intent are a table you can edit in the *Bot* tab. If `ANTHROPIC_API_KEY` is set, what the rules do not match is classified by Claude, which receives the customer's last 5 messages (first 500 characters of each), your business instructions and the list of frequently asked questions. It can only return an intent from a fixed list and the id of a question; anything else, or a confidence below 0.6, counts as "not understood". Its text is never sent to the customer.
+Messages are understood with rules first: the phrases of each intent are a table you can edit in the *Bot* tab. What the rules do not match can be classified by an AI provider, **Anthropic** or **DeepSeek**. The AI can only return an intent from a fixed list and the id of a frequently asked question; anything else, or a confidence below 0.6, counts as "not understood". Its text is never sent to the customer. Without a provider the bot works with rules, phrases and frequently asked questions only, and what it does not understand goes to a person after the second message, as always.
+
+**Choosing the provider.** Set `BOT_AI_PROVIDER` to `none`, `anthropic` or `deepseek`. If it is empty, Anthropic is used when `ANTHROPIC_API_KEY` is set, otherwise DeepSeek when `DEEPSEEK_API_KEY` is set, otherwise none. Restart the backend after changing `.env`.
+
+**What leaves the server.** At most the customer's last 2 text messages (first 500 characters of each), your business instructions, and the titles and examples of the frequently asked questions. Never the contact's number, images, PDFs or their captions; receipts are detected without AI. Before sending, phone numbers, e-mails, links, long numbers (CBU/CVU, ID, cards), the aliases of the shift table, anything that looks like an account alias, passwords and the contact's name are replaced with `<TEL>`, `<EMAIL>`, `<URL>`, `<NUM>`, `<ALIAS>`, `<CLAVE>` and `<NOMBRE>`. Detection is by patterns: a third person's name, or an alias that is an ordinary word and is not in the shift table, can still get through. The *try* box writes the sanitized text to the backend log; customers' messages are not logged.
+
+**Errors and cost.** If the provider fails (no balance, rejected key, timeout, any HTTP error) the AI is switched off for 1 minute, then 2, 4… up to 1 hour, with a single test call after each pause and no retries. Meanwhile the bot keeps working with rules, and administrators see a warning in the *Bot* tab and a "!" on its button. Restarting the backend clears the pause, for example after adding balance. The *Bot* tab shows the provider, its status and the tokens used today; the decision log keeps the provider, model and tokens of each call. The key is never shown.
 
 In the *Bot* tab an administrator can also:
 
@@ -311,8 +317,13 @@ In the *Bot* tab an administrator can also:
 
 | Variable | Purpose |
 |---|---|
-| `ANTHROPIC_API_KEY` | Optional. Empty = rules only |
-| `BOT_MODEL` | Model used to classify (default `claude-haiku-5-5`) |
+| `BOT_AI_PROVIDER` | `none`, `anthropic` or `deepseek`. Empty = the one that has a key (Anthropic first) |
+| `ANTHROPIC_API_KEY` | Anthropic key |
+| `BOT_MODEL` | Anthropic model (default `claude-haiku-5-5`) |
+| `DEEPSEEK_API_KEY` | DeepSeek key |
+| `DEEPSEEK_MODEL` | DeepSeek model (default `deepseek-flash`) |
+| `DEEPSEEK_BASE_URL` | DeepSeek API address (default `https://api.deepseek.com`) |
+| `BOT_LEARNING_USE_AI` | `false` = learning mode uses rules only (default `true`) |
 | `BOT_TIMEZONE` | Time zone of the shifts (default `America/Argentina/Buenos_Aires`) |
 | `BOT_MAX_CONCURRENT` | Chats it types in at the same time (default 3) |
 | `BOT_BURST_WAIT` | Seconds without new messages before answering (default 10; the value saved in the *Bot* tab wins) |
@@ -326,7 +337,7 @@ While people answer by hand, **learning mode** (*Bot* tab → *Aprendizaje*, on 
 - **Real timing.** With at least 30 samples for a type of number and shift, the bot can wait and type at the team's pace (off by default).
 - **History.** *Analizar historial* goes through past messages with rules only. It can be paused and resumed, and running it twice duplicates nothing.
 - **Privacy.** E-mails, phone numbers, CBU/CVU, aliases, passwords and any run of 6 or more digits are masked before saving. Names are not. Records are deleted after 90 days (editable) or with a button.
-- **AI.** With `ANTHROPIC_API_KEY` set, learning mode classifies what the rules miss with Claude, exactly as the live bot does, so it uses credit even while the bot is off. *Mejorar sugerencias con IA* only runs when pressed, shows the approximate cost first and sends at most 200 masked groups; it only rewrites drafts.
+- **AI.** With a provider configured, learning mode classifies what the rules miss with it, exactly as the live bot does and with the same sanitizing, so it uses credit even while the bot is off. `BOT_LEARNING_USE_AI=false` turns that off, along with the button below. *Mejorar sugerencias con IA* only runs when pressed, shows the approximate cost first and sends at most 200 masked groups; it only rewrites drafts.
 
 **Load the team's aliases in the shift table first.** An alias is recognised if it is in that table, is a CBU/CVU, or is three words separated by dots; with any other alias missing, the comparison is wrong. After loading them, use *Borrar datos de aprendizaje* and analyse the history again.
 

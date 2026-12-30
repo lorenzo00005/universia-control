@@ -31,8 +31,13 @@ export interface BotShift { name: string; start: string; end: string; alias: str
 export interface BotQueueItem {
   id: number; conversation_id: number; contact: Contact; number_id: number; kind: string; status: string; not_before: string;
 }
+/** Estado de la IA. La clave nunca llega al navegador. */
+export interface BotAi {
+  provider: "none" | "anthropic" | "deepseek"; model: string; status: "activa" | "sin_clave" | "error" | "apagada";
+  error: string | null; retry_at: string | null; learning: boolean; calls_today: number; tokens_in_today: number; tokens_out_today: number;
+}
 export interface BotState {
-  enabled: boolean; send_done: boolean; burst_wait: number; max_concurrent: number; timezone: string; ai_enabled: boolean; model: string;
+  enabled: boolean; send_done: boolean; burst_wait: number; max_concurrent: number; timezone: string; ai: BotAi;
   shifts: BotShift[]; current_shift: string | null; queue: BotQueueItem[];
 }
 
@@ -49,6 +54,7 @@ export interface BotTestResult {
 export interface BotDecision {
   id: number; conversation_id: number; contact: Contact; text: string; intent: string; source: string;
   confidence: number | null; reason: string; faq_title: string | null; corrected_to: string | null; created_at: string;
+  ai_provider?: string | null; ai_model?: string | null; ai_tokens_in?: number | null; ai_tokens_out?: number | null;
 }
 
 export interface LearningCard {

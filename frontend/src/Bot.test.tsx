@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { MessageNotifier } from "./notifications";
 import Bot from "./pages/Bot";
@@ -13,7 +13,11 @@ const conversation = {
   alias_sent: "sol.tarde", alias_shift: "tarde", alias_sent_at: "2026-12-21T20:00:00Z",
 } as Conversation;
 const botState = {
-  enabled: false, send_done: true, burst_wait: 10, max_concurrent: 3, timezone: "America/Argentina/Buenos_Aires", ai_enabled: false, model: "claude-haiku-5-5",
+  enabled: false, send_done: true, burst_wait: 10, max_concurrent: 3, timezone: "America/Argentina/Buenos_Aires",
+  ai: {
+    provider: "deepseek", model: "deepseek-flash", status: "activa", error: null, retry_at: null, learning: true,
+    calls_today: 4, tokens_in_today: 1200, tokens_out_today: 60,
+  } as Record<string, unknown>,
   shifts: [{ name: "mañana", start: "07:00", end: "15:00", alias: "" }], current_shift: "mañana",
   queue: [{ id: 9, conversation_id: 1, contact: conversation.contact, number_id: 1, kind: "alias", status: "pending", not_before: "2026-12-21T20:00:00Z" }],
 };
@@ -31,6 +35,7 @@ const phrase = { id: 3, intent: "pide_alias", phrase: "me pasas el alias", activ
 const decision = {
   id: 5, conversation_id: 1, contact: conversation.contact, text: "tirame el numerito", intent: "otra_cosa", source: "nada",
   confidence: null, reason: "x", faq_title: null, corrected_to: null, created_at: "2026-12-21T20:00:00Z",
+  ai_provider: "deepseek", ai_model: "deepseek-flash", ai_tokens_in: 300, ai_tokens_out: 15,
 };
 const testResult = {
   normalized: "hola alias", intent: "pide_alias", source: "regla", confidence: 0.9, reason: "frase «alias»",
@@ -43,6 +48,7 @@ const learning = {
 };
 
 let calls: string[] = [];
+let ai: Record<string, unknown> = {};
 let socket: { onmessage?: (e: { data: string }) => void };
 class FakeSocket {
   onmessage?: (e: { data: string }) => void;
@@ -52,6 +58,7 @@ class FakeSocket {
 
 beforeEach(() => {
   calls = [];
+  ai = {};
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
@@ -70,7 +77,7 @@ beforeEach(() => {
     if (path.startsWith("/bot/learning?")) return reply(learning);
     if (path === "/bot/decisions") return reply([decision]);
     if (path === "/bot/decisions/5/correct") return reply({ ...decision, corrected_to: "pide_alias" });
-    if (path === "/bot") return reply({ ...botState, ...(init?.body ? JSON.parse(String(init.body)) : {}) });
+    if (path === "/bot") return reply({ ...botState, ai: { ...botState.ai, ...ai }, ...(init?.body ? JSON.parse(String(init.body)) : {}) });
     if (path === "/numbers") return reply([number]);
     if (path === "/numbers/1") return reply({ ...number, ...JSON.parse(String(init?.body)) });
     if (path.endsWith("/bot/reactivate")) return reply({ ...conversation, bot_active: true });
@@ -101,6 +108,34 @@ it("el panel del bot guarda interruptores y alias, y muestra la cola", async () 
 
   fireEvent.click(screen.getAllByRole("button", { name: "Cliente" })[0]);
   expect(open).toHaveBeenCalledWith(1);
+});
+
+it("muestra el proveedor de IA, su estado y los tokens de hoy", async () => {
+  const onAiError = vi.fn();
+  render(<Bot onOpenChat={vi.fn()} onAiError={onAiError} />);
+  const card = within(await screen.findByRole("region", { name: "Inteligencia artificial" }));
+  expect(card.getByText("DeepSeek · deepseek-flash")).toBeTruthy();
+  expect(card.getByText("Activa")).toBeTruthy();
+  expect(card.getByText(/^1\.260 \(1\.200 de entrada y 60 de salida, en 4 consultas\)$/)).toBeTruthy();
+  expect(card.queryByRole("alert")).toBeNull();
+  await waitFor(() => expect(onAiError).toHaveBeenLastCalledWith(null));
+  expect(await screen.findByText("deepseek · deepseek-flash · 315 tokens")).toBeTruthy(); // registro de decisiones
+});
+
+it.each([
+  [{ status: "error", error: "saldo insuficiente", retry_at: "2026-12-21T20:00:00Z" }, "Desactivada por error"],
+  [{ status: "sin_clave" }, "Sin clave"],
+  [{ status: "apagada", provider: "none", model: "", learning: false }, "Apagada"],
+])("avisa cuando la IA no está disponible: %o", async (state, label) => {
+  ai = state;
+  const onAiError = vi.fn();
+  render(<Bot onOpenChat={vi.fn()} onAiError={onAiError} />);
+  const card = within(await screen.findByRole("region", { name: "Inteligencia artificial" }));
+  expect(card.getByText(label)).toBeTruthy();
+  if (state.status === "error") {
+    expect(card.getByRole("alert").textContent).toContain("saldo insuficiente");
+    await waitFor(() => expect(onAiError).toHaveBeenLastCalledWith("saldo insuficiente"));
+  } else expect(card.queryByRole("alert")).toBeNull();
 });
 
 it("las instrucciones se cuentan, se cargan de un archivo, se guardan y se restauran", async () => {

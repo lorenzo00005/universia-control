@@ -24,9 +24,14 @@ class Settings(BaseSettings):
     # Imágenes y archivos de los chats de WhatsApp (privados: solo se sirven con sesión iniciada)
     media_dir: str = "media"
     media_max_mb: int = 25
-    # Bot de atención. Sin clave de Anthropic funciona solo con reglas.
+    # Bot de atención. Sin proveedor de IA funciona solo con reglas.
+    bot_ai_provider: str = ""  # none | anthropic | deepseek; vacío: el que tenga clave (primero anthropic)
     anthropic_api_key: str = ""
-    bot_model: str = "claude-haiku-5-5"
+    deepseek_api_key: str = ""
+    deepseek_model: str = ""  # vacío: DEEPSEEK_MODEL de services/bot_ai_client.py
+    deepseek_base_url: str = ""  # vacío: DEEPSEEK_URL de services/bot_ai_client.py
+    bot_learning_use_ai: bool = True  # el modo aprendizaje también consulta a la IA
+    bot_model: str = "claude-haiku-5-5"  # modelo de Anthropic
     bot_timezone: str = "America/Argentina/Buenos_Aires"
     bot_max_concurrent: int = 3  # chats en los que "escribe" a la vez
     bot_burst_wait: int = 10  # segundos sin mensajes nuevos antes de analizar (se puede cambiar en el panel)
@@ -50,6 +55,11 @@ class Settings(BaseSettings):
     # Cotización de respaldo si la API del dólar falla y no hay ninguna en caché. Sin valor: no se envía.
     usd_blue_fallback_rate: float | None = None
     usd_rate_cache_minutes: int = 30
+
+    @field_validator("bot_learning_use_ai", mode="before")
+    @classmethod
+    def _empty_is_true(cls, v):
+        return True if isinstance(v, str) and not v.strip() else v
 
     @field_validator("usd_blue_fallback_rate", mode="before")
     @classmethod

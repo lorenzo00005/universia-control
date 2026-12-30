@@ -65,6 +65,10 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     ("bot_settings", "use_real_timing", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("bot_phrases", "scope", "VARCHAR(12) NOT NULL DEFAULT 'todos'"),
     ("bot_faqs", "scope", "VARCHAR(12) NOT NULL DEFAULT 'todos'"),
+    ("bot_decisions", "ai_provider", "VARCHAR(20)"),
+    ("bot_decisions", "ai_model", "VARCHAR(80)"),
+    ("bot_decisions", "ai_tokens_in", "INTEGER"),
+    ("bot_decisions", "ai_tokens_out", "INTEGER"),
 ]
 
 # Índices agregados después (create_all tampoco los crea en tablas que ya existen)

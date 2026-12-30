@@ -302,10 +302,13 @@ def give_up_burst(conversation_id: int) -> list[dict]:
 
 
 def _log(db: Session, conversation: Conversation, decision: bot_brain.Decision, texts: list[str], now: datetime) -> None:
+    call = decision.call
     db.add(
         BotDecision(
             conversation_id=conversation.id, text="\n".join(texts)[:2000], intent=decision.intent, source=decision.source,
             confidence=decision.confidence, reason=decision.reason[:400], faq_id=decision.faq_id, created_at=now,
+            ai_provider=call.provider if call else None, ai_model=call.model if call else None,
+            ai_tokens_in=call.tokens_in if call else None, ai_tokens_out=call.tokens_out if call else None,
         )
     )
     db.flush()

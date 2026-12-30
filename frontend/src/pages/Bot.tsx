@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { NumberTag } from "../components";
-import type { BotShift, BotState, WaNumber } from "../types";
+import type { BotAi, BotShift, BotState, WaNumber } from "../types";
 import { NUMBER_KINDS, contactName } from "../util";
 import BotTraining from "./BotTraining";
 
@@ -36,6 +36,37 @@ function BurstWait({ value, onSave }: { value: number; onSave: (v: number) => vo
       />
       <span>segundos de espera sin mensajes nuevos<span className="muted small"> · junta los mensajes seguidos y contesta una sola vez</span></span>
     </label>
+  );
+}
+
+const PROVIDER_LABEL: Record<BotAi["provider"], string> = { none: "Ninguno", anthropic: "Anthropic", deepseek: "DeepSeek" };
+const AI_STATUS: Record<BotAi["status"], string> = {
+  activa: "Activa", sin_clave: "Sin clave", error: "Desactivada por error", apagada: "Apagada",
+};
+
+function AiStatus({ ai }: { ai: BotAi }) {
+  const n = (value: number) => value.toLocaleString("es-AR");
+  const retry = ai.retry_at && new Date(ai.retry_at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <section className="card" aria-label="Inteligencia artificial">
+      <h3>Inteligencia artificial</h3>
+      {ai.status === "error" && (
+        <div className="learn-warning small" role="alert">
+          La IA está desactivada por un error: {ai.error}. El bot sigue con las reglas, las frases y las preguntas frecuentes.
+          {retry && ` Se vuelve a probar con el primer mensaje después de las ${retry}.`}
+        </div>
+      )}
+      <div className="bot-result"><dl>
+        <dt>Proveedor</dt><dd>{PROVIDER_LABEL[ai.provider]}{ai.model && ` · ${ai.model}`}</dd>
+        <dt>Estado</dt><dd><strong>{AI_STATUS[ai.status]}</strong></dd>
+        <dt>Tokens usados hoy</dt>
+        <dd>{n(ai.tokens_in_today + ai.tokens_out_today)} ({n(ai.tokens_in_today)} de entrada y {n(ai.tokens_out_today)} de salida, en {n(ai.calls_today)} consultas)</dd>
+        <dt>Modo aprendizaje</dt><dd>{ai.learning ? "También puede usar la IA" : "Sin IA (BOT_LEARNING_USE_AI)"}</dd>
+      </dl></div>
+      <span className="muted small">
+        Solo clasifica lo que las reglas no entienden, con los datos personales tapados. Se configura con BOT_AI_PROVIDER en el .env.
+      </span>
+    </section>
   );
 }
 
@@ -91,7 +122,9 @@ function Shifts({ bot, onSaved }: { bot: BotState; onSaved: (b: BotState) => voi
   );
 }
 
-export default function Bot({ onOpenChat, onPending }: { onOpenChat: (conversationId: number) => void; onPending?: (count: number) => void }) {
+export default function Bot({ onOpenChat, onPending, onAiError }: {
+  onOpenChat: (conversationId: number) => void; onPending?: (count: number) => void; onAiError?: (error: string | null) => void;
+}) {
   const [bot, setBot] = useState<BotState | null>(null);
   const [numbers, setNumbers] = useState<WaNumber[]>([]);
   const [error, setError] = useState("");
@@ -105,6 +138,8 @@ export default function Bot({ onOpenChat, onPending }: { onOpenChat: (conversati
     const timer = window.setInterval(load, QUEUE_REFRESH_MS); // la cola cambia sola
     return () => window.clearInterval(timer);
   }, [load]);
+
+  useEffect(() => { if (bot) onAiError?.(bot.ai.error); }, [bot, onAiError]); // el aviso de la pestaña se actualiza al instante
 
   const update = (changes: Parameters<typeof api.updateBot>[0]) =>
     api.updateBot(changes).then(setBot).catch((e) => setError(errText(e)));
@@ -132,10 +167,11 @@ export default function Bot({ onOpenChat, onPending }: { onOpenChat: (conversati
             <Switch label="Avisar “listo” al marcar la venta" checked={bot.send_done} onChange={(send_done) => update({ send_done })} />
             <BurstWait value={bot.burst_wait} onSave={(burst_wait) => update({ burst_wait })} />
             <span className="muted small">
-              Escribe en hasta {bot.max_concurrent} chats a la vez (BOT_MAX_CONCURRENT).{" "}
-              {bot.ai_enabled ? `Lo que las reglas no entienden lo clasifica ${bot.model}.` : "Funciona solo con reglas: no hay ANTHROPIC_API_KEY."}
+              Escribe en hasta {bot.max_concurrent} chats a la vez (BOT_MAX_CONCURRENT).
             </span>
           </section>
+
+          <AiStatus ai={bot.ai} />
 
           <section className="card" aria-label="Números">
             <h3>Números</h3>
@@ -175,7 +211,7 @@ export default function Bot({ onOpenChat, onPending }: { onOpenChat: (conversati
           </section>
 
           <BotTraining
-            aiEnabled={bot.ai_enabled} onOpenChat={onOpenChat}
+            aiEnabled={bot.ai.status === "activa" || bot.ai.status === "error"} onOpenChat={onOpenChat}
             learning={{ numbers: visible, onToggleNumber: toggleLearning, hasAliases: bot.shifts.some((s) => s.alias.trim()), onPending }}
           />
         </>

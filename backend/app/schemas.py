@@ -137,14 +137,27 @@ class BotQueueItem(BaseModel):
     not_before: datetime
 
 
+class BotAiOut(BaseModel):
+    """Estado de la IA. Nunca incluye la clave, ni enmascarada."""
+
+    provider: str  # none | anthropic | deepseek
+    model: str
+    status: Literal["activa", "sin_clave", "error", "apagada"]
+    error: str | None
+    retry_at: datetime | None
+    learning: bool  # el modo aprendizaje también la usa
+    calls_today: int
+    tokens_in_today: int
+    tokens_out_today: int
+
+
 class BotOut(BaseModel):
     enabled: bool
     send_done: bool
     burst_wait: int
     max_concurrent: int
     timezone: str
-    ai_enabled: bool
-    model: str
+    ai: BotAiOut
     shifts: list[BotShiftIn]
     current_shift: str | None
     queue: list[BotQueueItem]
@@ -235,6 +248,10 @@ class BotDecisionOut(BaseModel):
     confidence: float | None
     reason: str
     faq_title: str | None
+    ai_provider: str | None  # solo si se consultó a la IA
+    ai_model: str | None
+    ai_tokens_in: int | None
+    ai_tokens_out: int | None
     corrected_to: str | None
     created_at: datetime
 

@@ -191,6 +191,7 @@ main { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minm
 .bot-scope { width: auto; max-width: 220px; } .bot-faqs .bot-scope { margin-top: 6px; width: 100%; padding: 5px 8px; font-size: 13px; }
 .bot-phrase em { font-style: normal; opacity: .7; }
 .rail-badge { position: absolute; top: 4px; right: 4px; }
+.rail-alert { background: var(--warn); }
 .learn-block, .learn-suggestions, .learn-edit { display: grid; gap: 8px; min-width: 0; }
 .learn-block { border-top: 1px solid var(--line); padding-top: 14px; } .bot-page h4 { margin: 0; font-size: 15px; }
 .learn-switches { display: flex; flex-wrap: wrap; gap: 8px 20px; } .learn-switches .check { margin: 0; }

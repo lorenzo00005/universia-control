@@ -297,11 +297,14 @@ def test_injection_is_only_data(client, auth, bot_on, claude, monkeypatch):
     assert json.loads(request["messages"][0]["content"])["mensajes"]["nuevos"] == [text]
 
 
-def test_ai_gets_the_last_five_messages(claude):
+def test_ai_gets_at_most_two_messages(client, claude):
     fake = claude(output=ai_says(intencion="saludo", faq_id=None))
     bot_ai.classify(["nuevo"], previous=[f"viejo {i}" for i in range(9)])
     sent = json.loads(fake.requests[0]["messages"][0]["content"])["mensajes"]
-    assert sent == {"anteriores": ["viejo 5", "viejo 6", "viejo 7", "viejo 8"], "nuevos": ["nuevo"]}
+    assert sent == {"anteriores": ["viejo 8"], "nuevos": ["nuevo"]}
+    bot_ai.classify(["uno", "dos", "tres"], previous=["viejo"])
+    sent = json.loads(fake.requests[1]["messages"][0]["content"])["mensajes"]
+    assert sent == {"anteriores": [], "nuevos": ["dos", "tres"]}
 
 
 # ---------- preguntas frecuentes ----------

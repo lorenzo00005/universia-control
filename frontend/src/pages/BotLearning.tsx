@@ -158,7 +158,7 @@ function Improve({ state, onChange }: { state: LearningState; onChange: (action:
   };
   return (
     <>
-      <button disabled={!state.ai_enabled || running} title={state.ai_enabled ? undefined : "Falta ANTHROPIC_API_KEY en el .env"} onClick={() => { ask().catch((e) => onChange(Promise.reject(e))); }}>
+      <button disabled={!state.ai_enabled || running} title={state.ai_enabled ? undefined : "No hay una IA para el aprendizaje (BOT_AI_PROVIDER y BOT_LEARNING_USE_AI en el .env)"} onClick={() => { ask().catch((e) => onChange(Promise.reject(e))); }}>
         {running ? "La IA está trabajando…" : "Mejorar sugerencias con IA"}
       </button>
       {job?.status === "terminado" && <span className="muted small">La IA mejoró {job.added}.</span>}

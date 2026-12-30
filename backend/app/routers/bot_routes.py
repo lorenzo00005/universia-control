@@ -7,7 +7,8 @@ from app.config import get_settings
 from app.db import get_db
 from app.deps import require_admin
 from app.models import BotOutbox, BotShift, Conversation, utcnow
-from app.schemas import BotOut, BotQueueItem, BotShiftIn, BotUpdate, ContactOut
+from app.schemas import BotAiOut, BotOut, BotQueueItem, BotShiftIn, BotUpdate, ContactOut
+from app.services import bot_ai_client
 from app.services.bot import bot_settings, burst_wait
 from app.services.bot_shifts import bot_zone, covers, current_shift
 from app.services.bot_worker import max_concurrent
@@ -19,7 +20,7 @@ QUEUE_LIMIT = 100
 
 @router.get("", response_model=BotOut)
 def get_bot(db: Session = Depends(get_db)):
-    settings, config = get_settings(), bot_settings(db)
+    config = bot_settings(db)
     shift = current_shift(db, utcnow())
     queue = db.execute(
         select(BotOutbox, Conversation)
@@ -34,8 +35,10 @@ def get_bot(db: Session = Depends(get_db)):
         burst_wait=burst_wait(config),
         max_concurrent=max_concurrent(),
         timezone=bot_zone().key,
-        ai_enabled=bool(settings.anthropic_api_key.strip()),
-        model=settings.bot_model,
+        ai=BotAiOut(
+            **bot_ai_client.status(), learning=get_settings().bot_learning_use_ai,
+            **{f"{k}_today": v for k, v in bot_ai_client.usage_today(db).items()},
+        ),
         shifts=[BotShiftIn.model_validate(s) for s in db.scalars(select(BotShift).order_by(BotShift.id))],
         current_shift=shift.name if shift else None,
         queue=[
