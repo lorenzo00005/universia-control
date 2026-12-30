@@ -57,6 +57,7 @@ def learning(client, auth, number, monkeypatch):
     """Bot apagado, alias cargados y sin IA: el sistema solo observa."""
     monkeypatch.setattr(bot_ai, "classify", lambda new, **_: bot_ai.AiResult())
     save_aliases(client, auth)
+    client.patch("/bot/learning", json={"learn_from": "ambos"}, headers=auth)
     return number
 
 

@@ -45,6 +45,8 @@ def get_learning(days: int = Query(default=30, ge=1, le=730), db: Session = Depe
     jobs = {k: bot_learning.job(db, k) for k in (bot_learning.HISTORY, bot_suggestions.AI_JOB)}
     return LearningOut(
         enabled=config.learning_enabled,
+        learn_from=config.learn_from,
+        ads=bot_learning.ads_data(db),
         retention_days=config.learning_retention_days,
         ready_percent=config.ready_percent,
         ready_conversations=config.ready_conversations,
@@ -72,6 +74,12 @@ def update_learning(data: LearningUpdate, db: Session = Depends(get_db)):
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 def delete_learning(db: Session = Depends(get_db)):
     bot_learning.wipe(db)
+
+
+@router.delete("/publicidad", status_code=status.HTTP_204_NO_CONTENT)
+def delete_ads_learning(db: Session = Depends(get_db)):
+    """Borra solo lo aprendido de números de publicidad. Lo aprobado y lo rechazado queda."""
+    bot_learning.wipe_ads(db)
 
 
 @router.get("/pending")

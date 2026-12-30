@@ -134,9 +134,10 @@ export const api = {
 
   // ---- Modo aprendizaje (admin) ----
   learning: (days: number) => request<LearningState>(`/bot/learning?days=${days}`),
-  updateLearning: (changes: Partial<Pick<LearningState, "enabled" | "retention_days" | "ready_percent" | "ready_conversations" | "use_real_timing">>) =>
+  updateLearning: (changes: Partial<Pick<LearningState, "enabled" | "learn_from" | "retention_days" | "ready_percent" | "ready_conversations" | "use_real_timing">>) =>
     request<LearningState>("/bot/learning", { method: "PATCH", ...json(changes) }),
   deleteLearning: () => request<void>("/bot/learning", { method: "DELETE" }),
+  deleteAdsLearning: () => request<void>("/bot/learning/publicidad", { method: "DELETE" }),
   learningPending: () => request<{ count: number; ai_error?: string | null }>("/bot/learning/pending"),
   suggestions: (singles: boolean) => request<Suggestion[]>(`/bot/learning/suggestions?singles=${singles}`),
   approveSuggestion: (id: number, changes: SuggestionContent & { scope?: Scope }) =>

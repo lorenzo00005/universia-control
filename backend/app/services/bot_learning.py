@@ -38,7 +38,9 @@ log = logging.getLogger("uvicorn.error")
 
 SHADOW, ACTIVE, HISTORY = "sombra", "activo", "historial"
 AGREES, DISAGREES, UNANSWERED = "coincide", "desacuerdo", "sin_respuesta"
-KINDS = ("publicidad", "principal")
+ADS, MAIN = "publicidad", "principal"
+KINDS = (ADS, MAIN)
+LEARN_FROM = {MAIN: (MAIN,), ADS: (ADS,), "ambos": KINDS}  # "Aprender de"
 
 RESPONSE_WINDOW = timedelta(hours=6)
 REPLY_SPAN = timedelta(minutes=2)  # "hola" y enseguida el alias son una sola respuesta del equipo
@@ -54,15 +56,21 @@ _LABELS = {
 
 def settings_row(db: Session) -> BotSettings:
     return db.get(BotSettings, 1) or BotSettings(
-        id=1, enabled=False, learning_enabled=True, learning_retention_days=90, ready_percent=95, ready_conversations=200,
+        id=1, enabled=False, learning_enabled=True, learn_from=MAIN, learning_retention_days=90, ready_percent=95, ready_conversations=200,
         use_real_timing=False, instructions="",
     )
+
+
+def learning_kinds(db: Session) -> tuple[str, ...]:
+    """Tipos de número de los que se aprende. Los demás no se observan ni se mandan a la IA."""
+    return LEARN_FROM.get(settings_row(db).learn_from, LEARN_FROM[MAIN])
 
 
 def is_learning(db: Session, conversation: Conversation) -> bool:
     return (
         settings_row(db).learning_enabled
         and conversation.number.learning_enabled
+        and conversation.number.kind in learning_kinds(db)  # el tipo que tiene ahora
         and conversation.number.status != "DELETED"
         and conversation.contact.chat_id.endswith(CHAT_DOMAINS)
     )
@@ -264,7 +272,9 @@ def observe(now: datetime | None = None, limit: int = OBSERVE_BATCH) -> int:
         )
         logs = db.scalars(
             select(BotShadowLog)
+            .join(WhatsAppNumber, WhatsAppNumber.id == BotShadowLog.number_id)
             .where(
+                WhatsAppNumber.kind.in_(learning_kinds(db)),
                 ~exists().where(BotObservation.log_id == BotShadowLog.id),
                 or_(BotShadowLog.created_at <= now - RESPONSE_WINDOW, answered),
             )
@@ -333,13 +343,14 @@ def job(db: Session, kind: str) -> BotLearningJob | None:
     return db.get(BotLearningJob, kind)
 
 
-def _history_scope(cutoff: datetime):
+def _history_scope(cutoff: datetime, kinds: Sequence[str]):
     return (
         select(Conversation)
         .join(WhatsAppNumber, WhatsAppNumber.id == Conversation.number_id)
         .join(Contact, Contact.id == Conversation.contact_id)
         .where(
             Conversation.last_message_at >= cutoff, WhatsAppNumber.learning_enabled.is_(True),
+            WhatsAppNumber.kind.in_(kinds),
             or_(*(Contact.chat_id.endswith(d, autoescape=True) for d in CHAT_DOMAINS)),
         )
     )
@@ -354,7 +365,7 @@ def start_history(db: Session, days: int, now: datetime | None = None) -> BotLea
         db.add(row)
     cutoff = now - timedelta(days=days)
     row.status, row.days, row.cursor, row.done, row.added, row.error, row.started_at = "corriendo", days, 0, 0, 0, None, now
-    row.total = db.scalar(select(func.count()).select_from(_history_scope(cutoff).subquery())) or 0
+    row.total = db.scalar(select(func.count()).select_from(_history_scope(cutoff, learning_kinds(db)).subquery())) or 0
     db.commit()
     return row
 
@@ -368,7 +379,7 @@ def history_step(now: datetime | None = None, limit: int = HISTORY_BATCH) -> boo
             return False
         cutoff = as_utc(state.started_at) - timedelta(days=state.days)
         conversations = db.scalars(
-            _history_scope(cutoff).where(Conversation.id > state.cursor).order_by(Conversation.id).limit(limit)
+            _history_scope(cutoff, learning_kinds(db)).where(Conversation.id > state.cursor).order_by(Conversation.id).limit(limit)
         ).all()
         wait = burst_wait(settings_row(db))
         settled = now - timedelta(seconds=max(wait, 60))  # la ráfaga que está llegando la toma el modo sombra
@@ -451,6 +462,29 @@ def wipe(db: Session) -> None:
     for model in (BotObservation, BotShadowLog, BotShadowQueue, BotTimingStat, BotLearningJob):
         db.execute(delete(model))
     db.execute(delete(BotSuggestion).where(BotSuggestion.status == "pendiente"))
+    db.commit()
+
+
+def ads_data(db: Session) -> dict:
+    def count(model, *where) -> int:
+        return db.scalar(select(func.count()).select_from(model).where(*where)) or 0
+
+    return {
+        "observations": count(BotShadowLog, BotShadowLog.number_kind == ADS),
+        "suggestions": count(BotSuggestion, BotSuggestion.scope == ADS, BotSuggestion.status == "pendiente"),
+    }
+
+
+def wipe_ads(db: Session) -> None:
+    """Como `wipe`, pero solo lo que salió de números de publicidad."""
+    logs = select(BotShadowLog.id).where(BotShadowLog.number_kind == ADS)
+    for statement in (
+        delete(BotObservation).where(BotObservation.log_id.in_(logs)),
+        delete(BotShadowLog).where(BotShadowLog.number_kind == ADS),
+        delete(BotTimingStat).where(BotTimingStat.number_kind == ADS),
+        delete(BotSuggestion).where(BotSuggestion.scope == ADS, BotSuggestion.status == "pendiente"),
+    ):
+        db.execute(statement.execution_options(synchronize_session=False))
     db.commit()
 
 

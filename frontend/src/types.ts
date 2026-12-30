@@ -66,8 +66,9 @@ export interface LearningTiming {
   cps_p25: number | null; cps_p50: number | null; cps_p75: number | null; samples: number;
 }
 export interface LearningJob { status: "corriendo" | "pausado" | "terminado" | "error"; days: number; done: number; total: number; added: number; error: string | null }
+export type LearnFrom = "principal" | "publicidad" | "ambos";
 export interface LearningState {
-  enabled: boolean; retention_days: number; ready_percent: number; ready_conversations: number; use_real_timing: boolean; min_samples: number;
+  enabled: boolean; learn_from: LearnFrom; ads: { observations: number; suggestions: number }; retention_days: number; ready_percent: number; ready_conversations: number; use_real_timing: boolean; min_samples: number;
   ai_enabled: boolean; pending: number; cards: LearningCard[]; timing: LearningTiming[]; history: LearningJob | null; improve: LearningJob | null;
 }
 export interface SuggestionContent { phrase?: string | null; title?: string | null; examples?: string[] | null; answer?: string | null }

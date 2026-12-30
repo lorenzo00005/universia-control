@@ -9,7 +9,7 @@ const card = {
   ready: true, ready_agreement: 0.96, ready_compared: 205, progress: 1,
 };
 const base = {
-  enabled: true, retention_days: 90, ready_percent: 95, ready_conversations: 200, use_real_timing: false, min_samples: 30, ai_enabled: true, pending: 2,
+  enabled: true, learn_from: "ambos", ads: { observations: 580, suggestions: 180 }, retention_days: 90, ready_percent: 95, ready_conversations: 200, use_real_timing: false, min_samples: 30, ai_enabled: true, pending: 2,
   cards: [card, { ...card, number_kind: "principal", observed: 3, ready: false, ready_compared: 3, progress: 0.015 }],
   timing: [{ number_kind: "publicidad", shift: "tarde", seconds_p25: 20, seconds_p50: 45, seconds_p75: 120, cps_p25: 1, cps_p50: 2.5, cps_p75: 4, samples: 12 }],
   history: null, improve: null,
@@ -122,6 +122,35 @@ it("los interruptores, el historial y el borrado llaman a la API", async () => {
   fireEvent.click(screen.getByText("Borrar datos de aprendizaje"));
   await screen.findByText("Datos de aprendizaje borrados");
   expect(calls).toContain("DELETE /bot/learning");
+});
+
+it("elige de qué números aprender y avisa si no hay ninguno", async () => {
+  await show();
+  expect(screen.queryByText(/no se aprende de ningún número/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Aprender de"), { target: { value: "publicidad" } });
+  await waitFor(() => expect(calls).toContain('PATCH /bot/learning {"learn_from":"publicidad"}'));
+});
+
+it("con solo principales, los de publicidad no se observan", async () => {
+  state = { ...base, learn_from: "principal" };
+  await show();
+  expect([...(screen.getByLabelText("Aprender de") as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Solo principales de venta", "Solo publicidad", "Ambos"]);
+  const toggle = screen.getByLabelText("Observar Ventas 1 (no se observa: es de publicidad)") as HTMLInputElement;
+  expect([toggle.disabled, toggle.checked]).toEqual([true, false]);
+  expect(screen.getByText(/no se aprende de ningún número/)).toBeTruthy();
+});
+
+it("borra los datos de publicidad solo si se confirma", async () => {
+  await show();
+  expect(screen.getByText(/580 observaciones y 180 sugerencias pendientes/)).toBeTruthy();
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  fireEvent.click(screen.getByText("Borrar datos de publicidad"));
+  expect(vi.mocked(window.confirm).mock.calls[0][0]).toMatch(/580 observaciones, 180 sugerencias/);
+  expect(calls).not.toContain("DELETE /bot/learning/publicidad");
+  fireEvent.click(screen.getByText("Borrar datos de publicidad"));
+  await screen.findByText("Datos de publicidad borrados");
+  expect(calls).toContain("DELETE /bot/learning/publicidad");
+  expect(calls).not.toContain("DELETE /bot/learning");
 });
 
 it("la IA avisa cuánto manda y cuánto cuesta antes de pedirle nada", async () => {

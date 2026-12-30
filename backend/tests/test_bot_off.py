@@ -75,3 +75,29 @@ def test_failed_analysis_does_not_flag_when_off(client, auth, bot_on, number):  
     assert_untouched(client, auth, Runner())
     with SessionLocal() as db:
         assert db.scalar(select(Conversation)).bot_due_at is None
+
+
+@pytest.mark.parametrize("which", ["general", "numero"])
+def test_switching_off_while_typing_sends_nothing(client, auth, bot_on, number, which):  # noqa: F811
+    incoming(client, "me pasas el alias")
+    run = Runner()
+    run.on_sleep = lambda _: switch_off(client, auth, number, which)
+    run.advance()
+    assert run.waha.texts == [] and not conv(client, auth)["needs_human"]
+    run.on_sleep = None
+    run.advance()
+    assert run.waha.texts == []
+
+
+def test_off_with_every_kind_of_message(client, auth, bot_on, number):  # noqa: F811
+    switch_off(client, auth, number, "general")
+    messages = [("hola", {}), ("ya pague", {}), ("quiero hablar con alguien", {}), ("asdf", {}), ("qwer", {}), ("", {"mime": "application/pdf"}),
+                ("", {"mime": "audio/ogg"}), ("", {"mime": "image/webp"})]
+    for i, (body, extra) in enumerate(messages):
+        incoming(client, body, chat=f"549110000010{i}@c.us", **extra)
+    run = Runner()
+    run.advance()
+    run.advance(3600)
+    assert run.waha.calls == [] and run.events == []
+    for c in client.get("/conversations", headers=auth).json():
+        assert not c["needs_human"] and not c["receipt_pending"] and c["alias_sent"] is None

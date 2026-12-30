@@ -233,7 +233,10 @@ def _ai_payload(db: Session) -> tuple[dict[int, BotSuggestion], list[dict]]:
     """Los grupos con más respaldo, incluidos los que todavía no llegan al mínimo: pueden juntarse con otro."""
     rows = db.scalars(
         select(BotSuggestion)
-        .where(BotSuggestion.status == PENDING, BotSuggestion.type == QUESTION, BotSuggestion.merged_into.is_(None))
+        .where(
+            BotSuggestion.status == PENDING, BotSuggestion.type == QUESTION, BotSuggestion.merged_into.is_(None),
+            BotSuggestion.scope.in_(bot_learning.learning_kinds(db)),  # "Aprender de"
+        )
         .order_by(BotSuggestion.support.desc(), BotSuggestion.id)
         .limit(AI_MAX_GROUPS)
     ).all()

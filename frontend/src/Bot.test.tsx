@@ -43,7 +43,7 @@ const testResult = {
 };
 
 const learning = {
-  enabled: true, retention_days: 90, ready_percent: 95, ready_conversations: 200, use_real_timing: false, min_samples: 30, ai_enabled: false,
+  enabled: true, learn_from: "principal", ads: { observations: 0, suggestions: 0 }, retention_days: 90, ready_percent: 95, ready_conversations: 200, use_real_timing: false, min_samples: 30, ai_enabled: false,
   pending: 0, cards: [], timing: [], history: null, improve: null,
 };
 

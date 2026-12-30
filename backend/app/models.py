@@ -137,6 +137,7 @@ class BotSettings(Base):
     instructions: Mapped[str] = mapped_column(Text, default="")  # contexto del negocio para la IA
     # Modo aprendizaje
     learning_enabled: Mapped[bool] = mapped_column(default=True)
+    learn_from: Mapped[str] = mapped_column(String(12), default="principal")  # principal | publicidad | ambos
     learning_retention_days: Mapped[int] = mapped_column(default=90)
     ready_percent: Mapped[int] = mapped_column(default=95)  # umbral de "listo para encender"
     ready_conversations: Mapped[int] = mapped_column(default=200)

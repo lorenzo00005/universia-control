@@ -65,6 +65,7 @@ EXTRA_COLUMNS: list[tuple[str, str, str]] = [
     ("bot_settings", "use_real_timing", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("bot_phrases", "scope", "VARCHAR(12) NOT NULL DEFAULT 'todos'"),
     ("bot_faqs", "scope", "VARCHAR(12) NOT NULL DEFAULT 'todos'"),
+    ("bot_settings", "learn_from", "VARCHAR(12) NOT NULL DEFAULT 'principal'"),
     ("bot_decisions", "ai_provider", "VARCHAR(20)"),
     ("bot_decisions", "ai_model", "VARCHAR(80)"),
     ("bot_decisions", "ai_tokens_in", "INTEGER"),

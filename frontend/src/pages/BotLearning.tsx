@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import type { BotFaq, Disagreement, LearningCard, LearningJob, LearningState, NumberKind, Scope, Suggestion, WaNumber } from "../types";
+import type { BotFaq, Disagreement, LearnFrom, LearningCard, LearningJob, LearningState, NumberKind, Scope, Suggestion, WaNumber } from "../types";
 import { contactName } from "../util";
 import { Correct, ScopeSelect, Status, errText, intentLabel, percent, when, type Note } from "./BotTraining";
 
 const REFRESH_MS = 30_000;
 const JOB_REFRESH_MS = 2_000; // mientras hay algo corriendo
 const KIND_LABEL: Record<NumberKind, string> = { publicidad: "Publicidad", principal: "Principales" };
+const LEARN_FROM: { id: LearnFrom; label: string }[] = [
+  { id: "principal", label: "Solo principales de venta" },
+  { id: "publicidad", label: "Solo publicidad" },
+  { id: "ambos", label: "Ambos" },
+];
 const PERIODS = [7, 30, 90, 365];
 
 const seconds = (n: number) => (n < 90 ? `${Math.round(n)} s` : `${(n / 60).toLocaleString("es-AR", { maximumFractionDigits: 1 })} min`);
@@ -124,7 +129,7 @@ function History({ job, retention, onChange }: { job: LearningJob | null; retent
   return (
     <div className="learn-block">
       <h4>Historial</h4>
-      <span className="muted small">Revisa los mensajes ya guardados, solo con reglas. Repetirlo no duplica nada. Llega hasta los {retention} días que se conservan los registros.</span>
+      <span className="muted small">Revisa los mensajes ya guardados de los números elegidos en “Aprender de”, solo con reglas. Repetirlo no duplica nada. Llega hasta los {retention} días que se conservan los registros.</span>
       <div className="actions">
         <input className="bot-seconds" type="number" min={1} max={730} value={days} aria-label="Días de historial" onChange={(e) => setDays(Number(e.target.value))} />
         <span className="small">días</span>
@@ -204,8 +209,15 @@ export default function BotLearning({ numbers, faqs, hasAliases, onToggleNumber,
     }
   };
 
+  const wipeAds = (ads: LearningState["ads"]) => {
+    if (window.confirm(`¿Borrar lo aprendido de los números de publicidad (${ads.observations} observaciones, ${ads.suggestions} sugerencias pendientes y sus tiempos)? No se puede deshacer. Lo de los principales, lo que ya aprobaste o rechazaste y los chats no se tocan.`)) {
+      run(api.deleteAdsLearning(), "Datos de publicidad borrados");
+    }
+  };
+
   if (!state) return <section className="card" aria-label="Aprendizaje"><h3>Aprendizaje</h3><Status note={note} /></section>;
   const shown = items.filter((s) => !kind || s.scope === kind || s.scope === "todos");
+  const learnsFrom = (n: WaNumber) => state.learn_from === "ambos" || n.kind === state.learn_from;
   const timing = state.timing.filter((t) => !kind || t.number_kind === kind);
   return (
     <section className="card" aria-label="Aprendizaje">
@@ -226,9 +238,30 @@ export default function BotLearning({ numbers, faqs, hasAliases, onToggleNumber,
 
       <div className="learn-switches">
         <Toggle label="Aprendizaje encendido" checked={state.enabled} onChange={(enabled) => save({ enabled })} />
+        <label className="check">
+          <span>Aprender de</span>
+          <select value={state.learn_from} aria-label="Aprender de" onChange={(e) => save({ learn_from: e.target.value as LearnFrom })}>
+            {LEARN_FROM.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+          </select>
+        </label>
         {numbers.map((n) => (
-          <Toggle key={n.id} label={`Observar ${n.label}`} checked={n.learning_enabled ?? true} disabled={!state.enabled} onChange={(v) => onToggleNumber(n, v)} />
+          <Toggle
+            key={n.id} label={`Observar ${n.label}${learnsFrom(n) ? "" : ` (no se observa: ${n.kind === "publicidad" ? "es de publicidad" : "es principal"})`}`}
+            checked={learnsFrom(n) && (n.learning_enabled ?? true)} disabled={!state.enabled || !learnsFrom(n)} onChange={(v) => onToggleNumber(n, v)}
+          />
         ))}
+      </div>
+      {state.enabled && !numbers.some(learnsFrom) && (
+        <div className="learn-warning small">
+          Ahora no se aprende de ningún número: no hay ninguno de tipo {state.learn_from === "publicidad" ? "publicidad" : "principal de venta"}. El tipo se cambia en la pestaña Números.
+        </div>
+      )}
+      <div className="learn-filters">
+        <span className="muted small">
+          Guardado de números de publicidad: {state.ads.observations} observaciones y {state.ads.suggestions} sugerencias pendientes (incluye las que
+          todavía no se muestran por tener pocas conversaciones).
+        </span>
+        <button className="danger small" disabled={state.ads.observations + state.ads.suggestions === 0} onClick={() => wipeAds(state.ads)}>Borrar datos de publicidad</button>
       </div>
 
       <div className="learn-filters">

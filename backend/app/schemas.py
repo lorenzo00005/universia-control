@@ -264,8 +264,12 @@ class BotCorrectionIn(BaseModel):
 # ---------- modo aprendizaje ----------
 
 
+LearnFrom = Literal["principal", "publicidad", "ambos"]
+
+
 class LearningUpdate(BaseModel):
     enabled: bool | None = None
+    learn_from: LearnFrom | None = None
     retention_days: int | None = Field(default=None, ge=1, le=730)
     ready_percent: int | None = Field(default=None, ge=1, le=100)
     ready_conversations: int | None = Field(default=None, ge=1, le=100_000)
@@ -306,8 +310,17 @@ class LearningJobOut(ORM):
     error: str | None
 
 
+class LearningAds(BaseModel):
+    """Lo guardado de números de publicidad, que se puede borrar aparte."""
+
+    observations: int
+    suggestions: int  # pendientes, incluidas las que todavía no llegan al mínimo para mostrarse
+
+
 class LearningOut(BaseModel):
     enabled: bool
+    learn_from: LearnFrom
+    ads: LearningAds
     retention_days: int
     ready_percent: int
     ready_conversations: int

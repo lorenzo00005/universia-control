@@ -332,6 +332,7 @@ In the *Bot* tab an administrator can also:
 
 While people answer by hand, **learning mode** (*Bot* tab → *Aprendizaje*, on by default) watches: after each burst of messages it runs the same decision as the *try* box, writes down what the bot would have done, and compares it with what the team did in the next 6 hours. It never sends or queues a message, never changes a conversation and never raises an alert. Everything is kept apart for advertising and main numbers.
 
+- **Which numbers.** *Aprender de* chooses main sales numbers only (default), advertising only, or both. Numbers of the other type are ignored completely: nothing is observed, *Analizar historial* skips them and their messages are not sent to the AI by learning mode. The type the number has at the moment of reading is the one that counts. Changing the setting deletes nothing; *Borrar datos de publicidad* removes what was learned from advertising numbers (observations, timing and pending suggestions) after a confirmation.
 - **Suggestions.** A message that made the team hand out the alias, but that the bot did not recognise, becomes a suggested phrase once 2 conversations have it; similar questions the team answered become a suggested frequently asked question after 3. **Nothing is applied until an administrator approves it** (editing it first if needed), for one type of number or for all. Rejected suggestions do not come back.
 - **Numbers.** Agreement with the team, coverage and precision of alias requests, and a "ready to turn on" mark (95% over 200 conversations by default). The mark is informative: it turns nothing on.
 - **Real timing.** With at least 30 samples for a type of number and shift, the bot can wait and type at the team's pace (off by default).
@@ -345,14 +346,14 @@ When it answers, the bot only looks at the current message, the last 5 messages 
 
 ### Bot rollout
 
-**Current state: the bot is off**, globally and on every number. Only learning mode runs: it reads incoming messages and stores its observations, and it is the only automatic use of the AI. Nothing is sent, no chat is flagged. The plan, in order (not started yet):
+**Current state: the bot is off**, globally and on every number. Only learning mode runs, and only for main sales numbers: it reads incoming messages and stores its observations, and it is the only automatic use of the AI. Nothing is sent, no chat is flagged. The plan, in order (not started yet):
 
-1. **Add a number in real use.** Leave its bot switch off and its learning switch on.
-2. **Read all its messages** with *Analizar historial*. It uses rules only, no AI, and covers every number with learning on; messages already analysed are not repeated. It reads the messages stored in the CRM, up to the retention period (90 days by default), so chats from before the number was connected are only included if they were synced.
+1. **Add a main sales number in real use** (type *principal* in the *Números* tab). Leave its bot switch off and its learning switch on.
+2. **Read all its messages** with *Analizar historial*. It uses rules only, no AI, and covers every number that learning mode is allowed to read; messages already analysed are not repeated. It reads the messages stored in the CRM, up to the retention period (90 days by default), so chats from before the number was connected are only included if they were synced.
 3. **Build the templates, phrases and frequently asked questions** from those messages. Phrases and questions come out as suggestions, and the administrator approves each one; the wording of the fixed templates (greeting, alias, "let me check") lives in `backend/app/services/bot_templates.py` and is changed there, also after approval.
 4. **Only then turn the bot on for that number**: the global switch and that number's switch, leaving the others off.
 
-*Analizar historial* and *Borrar datos de aprendizaje* are run only when the administrator decides.
+*Analizar historial*, *Borrar datos de aprendizaje* and *Borrar datos de publicidad* are run only when the administrator decides.
 
 ## Automatic link per landing (USB mode)
 
